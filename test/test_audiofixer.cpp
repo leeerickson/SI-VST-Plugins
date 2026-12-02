@@ -143,6 +143,22 @@ int main() {
         bool finite = true; for (float v : oL) finite &= std::isfinite(v);
         check(finite, "Defaults @44.1k stable", finite ? 1 : 0);
     }
+    // 9) Macros: Glue 0 = no compression, Tone tilts, Width macro never widens bass
+    {
+        AudioFixerEngine e; e.setSampleRate(FS); e.setParam(pGlue, 0.f); e.setParam(pLimiterOn, 0.f); e.reset();
+        auto L = sine(346, 0.5, 48000), R = L; std::vector<float> oL, oR; run(e, L, R, oL, oR);
+        check(e.meterGR[1] < 0.01f, "Glue 0%: no gain reduction (dB)", e.meterGR[1]);
+        AudioFixerEngine t; t.setSampleRate(FS); neutral(t); t.setParam(pTone, 100.f); t.reset();
+        auto H = sine(12000, 0.1, 48000), H2 = H; run(t, H, H2, oL, oR);
+        const double hiDb = 20 * std::log10(toneAmp(oL, 9600, 12000) / 0.1);
+        check(std::fabs(hiDb - 4.0) < 0.3, "Tone +100: high band +4 dB", hiDb);
+        AudioFixerEngine w; w.setSampleRate(FS); neutral(w);
+        for (int b = 0; b < 4; ++b) w.setParam(bandParam(b, bWidth), 100.f);
+        w.setParam(pWidthAll, 200.f); w.reset();
+        auto B = sine(50, 0.3, 48000); std::vector<float> B2(B.size()); for (size_t i = 0; i < B.size(); ++i) B2[i] = -B[i];
+        run(w, B, B2, oL, oR);
+        check(std::fabs(toneAmp(oL, 9600, 50) - 0.3) < 0.02, "Width 200%: bass side NOT widened (amp, expect 0.3)", toneAmp(oL, 9600, 50));
+    }
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;
 }

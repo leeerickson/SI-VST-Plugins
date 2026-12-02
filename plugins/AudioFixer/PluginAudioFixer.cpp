@@ -59,6 +59,7 @@ protected:
         case pGR4: return engine.meterGR[3];
         case pInLevel:  return engine.meterIn;
         case pOutLevel: return engine.meterOut;
+        case pBandLvl1: case pBandLvl2: case pBandLvl3: case pBandLvl4: return engine.meterBand[index - pBandLvl1];
         default: return index < kParamCount ? engine.params[index] : 0.0f;
         }
     }

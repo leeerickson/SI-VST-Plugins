@@ -4,7 +4,18 @@ Two audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DIST
 
 ## Audio Fixer
 
-An all-in-one fixer for a mix or a master.
+An all-in-one fixer for a mix or a master. The **Simple** view has six controls:
+
+| Control | What it does |
+|---|---|
+| Weight | Adds an octave below your bass |
+| Air | Adds an octave above your highs |
+| Glue | Evens out loud and quiet parts (scales every band's compression; 0% turns it off) |
+| Tone | Tilts the balance darker or brighter |
+| Width | Spreads the stereo image. Bass is never widened. |
+| Volume | Final level. Peaks are held under the ceiling. |
+
+The shapes in the middle are your four bands, live. A shape's width is its stereo width and its height is its level, and a lid pressing down on it means that band is being compressed. Switch to **Detailed** to set everything per band.
 
 Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-band split → per-band compressor + stereo width → Output → Limiter**
 
@@ -22,7 +33,7 @@ Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-ban
 
 ## Room EQ
 
-Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**.
+Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**. The Simple view walks you through three steps (connect your mic, set the volume, measure) and then shows a chart of what your room does to the sound alongside the correction. Detailed view has the measurement settings and all 32 band sliders.
 
 1. Put a measurement mic (an omni like the Behringer ECM8000 or Dayton EMM-6, or a USB measurement mic) at your listening position, at ear height, pointing at the ceiling.
 2. Create an audio track for the mic and **route it to Room EQ's sidechain input**. In Reaper, use track routing to channels 3/4. In Cubase, Studio One, Ableton or FL Studio, use the plugin's sidechain selector. Don't monitor the mic track through the speakers.
@@ -30,7 +41,7 @@ Flattens your speakers and room with pink noise and a measurement mic. Put it **
 4. Click **MEASURE** and keep the room quiet. The plugin plays pink noise for *Measure Time* seconds and compares what the mic hears with the noise it sent out, in 32 bands. It then copies the correction into the 32 EQ sliders.
 5. Fine-tune by hand if you like. **Amount** scales the whole correction, and **EQ ON** toggles it so you can compare.
 
-Settings:
+Detailed settings:
 - **Low Limit / High Limit:** bands outside your speakers' real range are left alone (they're shaded in the UI), so the EQ never tries to force bass out of small speakers.
 - **Max Boost / Max Cut:** boosts are limited (6 dB by default) because deep dips from room reflections can't be fixed by boosting. Cuts can go deeper.
 - Neighbouring bands are smoothed, and the EQ gains are fitted so the *combined* response of the filters hits the target.
@@ -49,6 +60,8 @@ make                         # native build (Linux)
 # Windows 64-bit from Linux:
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
+
+The UI typeface is Bai Jamjuree (SIL Open Font License, see `common/fonts/`).
 
 Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
 

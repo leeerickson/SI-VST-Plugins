@@ -1,4 +1,6 @@
 // Audio Fixer - UI
+// Simple view: Weight / Air on either side of a live "band sculpture",
+// Glue / Tone / Width / Volume underneath. Detailed view: every per-band setting.
 #include "DistrhoUI.hpp"
 #include "Params.hpp"
 #include "UiKit.hpp"
@@ -9,8 +11,13 @@ using namespace uikit;
 
 static Desc descFor(uint32_t i) {
     const ParamInfo p = getParamInfo(i);
-    return { p.min, p.max, p.def, p.log, p.toggle, p.unit };
+    return { p.min, p.max, p.def, p.log, p.toggle, i == pTone ? "tilt" : p.unit };
 }
+
+// stage (band sculpture) geometry
+static constexpr float kStageX = 262, kStageY = 92, kStageW = 436, kStageH = 268;
+// view switch geometry
+static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 
 class UIAudioFixer : public UI
 {
@@ -18,60 +25,74 @@ public:
     UIAudioFixer()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT)
     {
-        loadSharedResources();
+        loadFonts(*this);
 
         surf.onSet  = [this](uint32_t p, float v) { setParameterValue(p, v); repaint(); };
         surf.onEdit = [this](uint32_t p, bool s)  { editParameter(p, s); };
 
-        const Color sub(255, 140, 60), air(120, 200, 255);
-        // Harmonic repair
-        surf.add(kKnob, pSubAmount, 70,  110, 26, 0, "SUB OCTAVE", descFor(pSubAmount), sub);
-        surf.add(kKnob, pSubFreq,   170, 110, 26, 0, "SUB SOURCE", descFor(pSubFreq),   sub);
-        surf.add(kKnob, pAirAmount, 280, 110, 26, 0, "AIR OCTAVE", descFor(pAirAmount), air);
-        surf.add(kKnob, pAirFreq,   380, 110, 26, 0, "AIR SOURCE", descFor(pAirFreq),   air);
-        // Input + crossovers
-        surf.add(kKnob, pInputGain, 510, 110, 26, 0, "INPUT",       descFor(pInputGain));
-        surf.add(kKnob, pXover1,    640, 110, 26, 0, "LOW | LOWMID", descFor(pXover1), T.dim);
-        surf.add(kKnob, pXover2,    760, 110, 26, 0, "LOWMID | HIMID", descFor(pXover2), T.dim);
-        surf.add(kKnob, pXover3,    880, 110, 26, 0, "HIMID | HIGH", descFor(pXover3), T.dim);
+        // ---- simple view ----
+        auto& w = surf.add(kKnob, pSubAmount, 132, 214, 56, 0, "Weight", descFor(pSubAmount), T.band[0], 1);
+        w.hint = "Adds an octave below your bass";
+        auto& a = surf.add(kKnob, pAirAmount, 828, 214, 56, 0, "Air", descFor(pAirAmount), T.band[3], 1);
+        a.hint = "Adds an octave above your highs";
 
-        // Bands
-        static const Color bandCol[4] = { Color(255, 120, 90), Color(255, 200, 80), Color(110, 220, 140), Color(100, 180, 255) };
+        const float by = 462;
+        auto& g = surf.add(kKnob, pGlue, 150, by, 40, 0, "Glue", descFor(pGlue), T.ink, 1);
+        g.hint = "Evens out loud and quiet parts";
+        auto& t = surf.add(kKnob, pTone, 370, by, 40, 0, "Tone", descFor(pTone), T.ink, 1);
+        t.hint = "Tilts the overall balance"; t.lo = "Darker"; t.hi = "Brighter";
+        auto& wd = surf.add(kKnob, pWidthAll, 590, by, 40, 0, "Width", descFor(pWidthAll), T.ink, 1);
+        wd.hint = "Spreads the stereo image";
+        auto& v = surf.add(kKnob, pOutputGain, 810, by, 40, 0, "Volume", descFor(pOutputGain), T.onAir, 1);
+        v.hint = "Peaks are held under the ceiling";
+
+        // ---- detailed view ----
+        const float ry = 128;
+        float x = 72;
+        surf.add(kKnob, pInputGain, x, ry, 18, 0, "Input",      descFor(pInputGain), T.ink, 2); x += 104;
+        surf.add(kKnob, pSubFreq,   x, ry, 18, 0, "Weight from", descFor(pSubFreq),  T.band[0], 2); x += 104;
+        surf.add(kKnob, pAirFreq,   x, ry, 18, 0, "Air from",   descFor(pAirFreq),   T.band[3], 2); x += 104;
+        surf.add(kKnob, pXover1,    x, ry, 18, 0, "Split 1",    descFor(pXover1),    T.ink, 2); x += 104;
+        surf.add(kKnob, pXover2,    x, ry, 18, 0, "Split 2",    descFor(pXover2),    T.ink, 2); x += 104;
+        surf.add(kKnob, pXover3,    x, ry, 18, 0, "Split 3",    descFor(pXover3),    T.ink, 2); x += 104;
+        surf.add(kKnob, pCeiling,   x, ry, 18, 0, "Ceiling",    descFor(pCeiling),   T.onAir, 2); x += 92;
+        surf.add(kToggle, pLimiterOn, x - 18, ry - 12, 110, 24, "Limiter", descFor(pLimiterOn), T.onAir, 2);
+
         for (uint32_t b = 0; b < 4; ++b) {
-            const float px = 12 + b * 208.f;
-            const float c1 = px + 52, c2 = px + 130;
-            const float r1 = 270, r2 = 375, r3 = 480;
-            surf.add(kKnob, bandParam(b, bThresh),  c1, r1, 23, 0, "THRESHOLD", descFor(bandParam(b, bThresh)),  bandCol[b]);
-            surf.add(kKnob, bandParam(b, bRatio),   c2, r1, 23, 0, "RATIO",     descFor(bandParam(b, bRatio)),   bandCol[b]);
-            surf.add(kKnob, bandParam(b, bAttack),  c1, r2, 23, 0, "ATTACK",    descFor(bandParam(b, bAttack)),  bandCol[b]);
-            surf.add(kKnob, bandParam(b, bRelease), c2, r2, 23, 0, "RELEASE",   descFor(bandParam(b, bRelease)), bandCol[b]);
-            surf.add(kKnob, bandParam(b, bGain),    c1, r3, 23, 0, "GAIN / EQ", descFor(bandParam(b, bGain)),    bandCol[b]);
-            surf.add(kKnob, bandParam(b, bWidth),   c2, r3, 23, 0, "WIDTH",     descFor(bandParam(b, bWidth)),   bandCol[b]);
+            const float cx = colX(b);
+            const float c1 = cx + 56, c2 = cx + 142;
+            const float r1 = 300, r2 = 398, r3 = 496;
+            surf.add(kKnob, bandParam(b, bThresh),  c1, r1, 18, 0, "Threshold", descFor(bandParam(b, bThresh)),  T.band[b], 2);
+            surf.add(kKnob, bandParam(b, bRatio),   c2, r1, 18, 0, "Ratio",     descFor(bandParam(b, bRatio)),   T.band[b], 2);
+            surf.add(kKnob, bandParam(b, bAttack),  c1, r2, 18, 0, "Attack",    descFor(bandParam(b, bAttack)),  T.band[b], 2);
+            surf.add(kKnob, bandParam(b, bRelease), c2, r2, 18, 0, "Release",   descFor(bandParam(b, bRelease)), T.band[b], 2);
+            surf.add(kKnob, bandParam(b, bGain),    c1, r3, 18, 0, "Level",     descFor(bandParam(b, bGain)),    T.band[b], 2);
+            surf.add(kKnob, bandParam(b, bWidth),   c2, r3, 18, 0, "Width",     descFor(bandParam(b, bWidth)),   T.band[b], 2);
         }
-
-        // Output
-        surf.add(kKnob,   pOutputGain, 880, 270, 26, 0, "OUTPUT",  descFor(pOutputGain));
-        surf.add(kKnob,   pCeiling,    880, 375, 26, 0, "CEILING", descFor(pCeiling), T.warn);
-        surf.add(kToggle, pLimiterOn,  848, 440, 64, 22, "LIMITER", descFor(pLimiterOn), T.good);
 
         for (uint32_t i = 0; i < kParamCount; ++i) {
             const ParamInfo p = getParamInfo(i);
-            if (!p.output) surf.setValue(i, p.def);
+            if (!p.output) { surf.setValue(i, p.def); vals[i] = p.def; }
         }
     }
 
 protected:
     void parameterChanged(uint32_t index, float value) override
     {
+        if (index < kParamCount) vals[index] = value;
         switch (index) {
         case pGR1: case pGR2: case pGR3: case pGR4: {
             float& m = gr[index - pGR1];
-            m = value > m ? value : m * 0.8f + value * 0.2f;   // fast rise, smooth fall
-            repaint();
-            return;
+            m = value > m ? value : m * 0.82f + value * 0.18f;
+            repaint(); return;
         }
-        case pInLevel:  inLvl  = value > inLvl  ? value : inLvl  * 0.85f + value * 0.15f; repaint(); return;
+        case pBandLvl1: case pBandLvl2: case pBandLvl3: case pBandLvl4: {
+            float& m = lvl[index - pBandLvl1];
+            m = value > m ? m * 0.4f + value * 0.6f : m * 0.88f + value * 0.12f;
+            repaint(); return;
+        }
         case pOutLevel: outLvl = value > outLvl ? value : outLvl * 0.85f + value * 0.15f; repaint(); return;
+        case pInLevel: return;
         default:
             if (surf.setValue(index, value)) repaint();
         }
@@ -80,51 +101,23 @@ protected:
     void onNanoDisplay() override
     {
         const float W = getWidth(), H = getHeight();
-        beginPath(); rect(0, 0, W, H); fillColor(T.bg); fill();
-        fontFace(NANOVG_DEJAVU_SANS_TTF);
+        beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
 
-        // header
-        Surface::label(*this, 16, 24, "AUDIO FIXER", 20, T.text, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::label(*this, 170, 25, "multiband dynamics  \xC2\xB7  stereo width  \xC2\xB7  octave repair", 12, T.dim, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::label(*this, W - 16, 25, "StreamingIdiot", 12, T.dim, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Surface::text(*this, 32, 39, "Audio Fixer", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
-        Surface::panel(*this, 12, 50, 420, 136, "HARMONIC REPAIR  (octave down + octave up, added to the mix)");
-        Surface::panel(*this, 444, 50, 544, 136, "INPUT  /  CROSSOVERS");
-
-        static const char* names[4] = { "LOW", "LOW MID", "HIGH MID", "HIGH" };
-        static const Color bandCol[4] = { Color(255, 120, 90), Color(255, 200, 80), Color(110, 220, 140), Color(100, 180, 255) };
-        for (int b = 0; b < 4; ++b) {
-            const float px = 12 + b * 208.f;
-            Surface::panel(*this, px, 198, 200, 392, names[b], bandCol[b]);
-            // band range text
-            char rng[48];
-            const float x1 = getVal(pXover1), x2 = getVal(pXover2), x3 = getVal(pXover3);
-            const float lo[4] = { 20.f, x1, x2, x3 }, hi[4] = { x1, x2, x3, 20000.f };
-            std::snprintf(rng, sizeof rng, "%s - %s", fmtHz(lo[b]).c_str(), fmtHz(hi[b]).c_str());
-            Surface::label(*this, px + 188, 212, rng, 10, T.dim, ALIGN_RIGHT | ALIGN_MIDDLE);
-            // gain reduction meter (0..24 dB)
-            Surface::meter(*this, px + 174, 236, 12, 330, gr[b] / 24.f, bandCol[b], true);
-            Surface::label(*this, px + 180, 578, "GR", 9, T.dim);
-            char grs[16]; if (gr[b] < 0.05f) std::snprintf(grs, sizeof grs, "0.0"); else std::snprintf(grs, sizeof grs, "-%.1f", gr[b]);
-            Surface::label(*this, px + 180, 228, grs, 9, T.text);
-        }
-
-        Surface::panel(*this, 844, 198, 144, 392, "OUTPUT");
-        // in/out meters (-60..+6 dB)
-        Surface::meter(*this, 862, 480, 14, 86, (inLvl + 60.f) / 66.f, T.accent, false);
-        Surface::meter(*this, 884, 480, 14, 86, (outLvl + 60.f) / 66.f, outLvl > -0.5f ? T.warn : T.good, false);
-        Surface::label(*this, 869, 578, "IN", 9, T.dim);
-        Surface::label(*this, 891, 578, "OUT", 9, T.dim);
-        char lv[24]; std::snprintf(lv, sizeof lv, "%.1f", outLvl);
-        Surface::label(*this, 940, 523, lv, 12, T.text);
-        Surface::label(*this, 940, 538, "dBFS", 9, T.dim);
-
+        if (surf.page == 1) drawSimple(); else drawDetailed();
         surf.draw(*this);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
-        if (surf.mouse(ev.button, ev.press, ev.pos.getX(), ev.pos.getY(), ev.mod, ev.time)) { repaint(); return true; }
+        const double x = ev.pos.getX(), y = ev.pos.getY();
+        if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
+            surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
+            repaint(); return true;
+        }
+        if (surf.mouse(ev.button, ev.press, x, y, ev.mod, ev.time)) { repaint(); return true; }
         return false;
     }
     bool onMotion(const MotionEvent& ev) override
@@ -140,14 +133,94 @@ protected:
 
 private:
     Surface surf;
+    float vals[kParamCount] = {};
     float gr[4] = { 0, 0, 0, 0 };
-    float inLvl = -60.f, outLvl = -60.f;
+    float lvl[4] = { -60.f, -60.f, -60.f, -60.f };
+    float outLvl = -60.f;
 
-    float getVal(uint32_t p) { Control* c = surf.find(p); return c ? c->value : getParamInfo(p).def; }
-    static std::string fmtHz(float f) {
-        char b[16];
-        if (f >= 1000.f) std::snprintf(b, sizeof b, "%.1fk", f / 1000.f); else std::snprintf(b, sizeof b, "%.0f", f);
-        return b;
+    static float colX(uint32_t b) { return 32.f + b * 226.f; }
+
+    float effWidth(int b) const {
+        const float w = vals[bandParam(b, bWidth)] * 0.01f, k = vals[pWidthAll] * 0.01f;
+        return b == 0 ? w * std::fmin(1.f, k) : std::fmin(2.5f, w * k);
+    }
+
+    void bandRange(int b, char* out, size_t n) const {
+        const float x1 = vals[pXover1], x2 = vals[pXover2], x3 = vals[pXover3];
+        const float lo[4] = { 20.f, x1, x2, x3 }, hi[4] = { x1, x2, x3, 20000.f };
+        auto f = [](float v, char* s, size_t m) { if (v >= 1000.f) std::snprintf(s, m, "%.1fk", v / 1000.f); else std::snprintf(s, m, "%.0f", v); };
+        char a[12], c[12]; f(lo[b], a, sizeof a); f(hi[b], c, sizeof c);
+        std::snprintf(out, n, "%s to %s Hz", a, c);
+    }
+
+    // The band sculpture: one shape per band. Width = stereo width, height = level,
+    // and compression presses the shape down from a lid, leaving an outline of what was taken.
+    void drawSimple()
+    {
+        Surface::well(*this, kStageX, kStageY, kStageW, kStageH, 18.f);
+        static const char* names[4] = { "Lows", "Low mids", "High mids", "Highs" };
+        const float slot = kStageW / 4.f;
+        const float baseY = kStageY + kStageH - 46.f;     // floor of the shapes
+        const float maxH = kStageH - 78.f;
+
+        // floor line
+        beginPath(); moveTo(kStageX + 16, baseY + 0.5f); lineTo(kStageX + kStageW - 16, baseY + 0.5f);
+        strokeColor(Color(T.ink, T.well, 0.75f)); strokeWidth(1.f); stroke();
+
+        for (int b = 0; b < 4; ++b) {
+            const float cx = kStageX + slot * (b + 0.5f);
+            const float wn = std::fmin(1.f, effWidth(b) / 2.f);               // 0..1 of 200%
+            const float shapeW = 8.f + (slot - 22.f) * wn;
+            const float levelN = std::fmax(0.f, std::fmin(1.f, (lvl[b] + 48.f) / 50.f));
+            const float grN = std::fmin(1.f, gr[b] / 18.f);
+            const float fullH = 14.f + maxH * levelN;
+            const float pressed = std::fmin(fullH - 8.f, maxH * 0.6f * grN);
+            const float h = fullH - pressed;
+            const float r = std::fmin(shapeW * 0.5f, 12.f);
+
+            // what compression took away: dashed outline above the shape
+            if (pressed > 1.f) {
+                beginPath(); roundedRect(cx - shapeW * 0.5f, baseY - fullH, shapeW, pressed + r, r);
+                strokeColor(Color(T.band[b], T.well, 0.35f)); strokeWidth(1.5f); stroke();
+                // the lid
+                beginPath(); roundedRect(cx - shapeW * 0.5f - 6, baseY - h - 5, shapeW + 12, 4, 2);
+                fillColor(T.ink); fill();
+            }
+            beginPath(); roundedRect(cx - shapeW * 0.5f, baseY - h, shapeW, h, r);
+            fillColor(T.band[b]); fill();
+
+            Surface::text(*this, cx, baseY + 17, names[b], 14, T.ink, true);
+            char rng[32]; bandRange(b, rng, sizeof rng);
+            Surface::text(*this, cx, baseY + 33, rng, 11, T.inkSoft);
+        }
+
+        // output readout, top-right of the stage
+        char out[32];
+        if (outLvl <= -59.f) std::snprintf(out, sizeof out, "Output  silent");
+        else std::snprintf(out, sizeof out, "Output  %.1f dB", outLvl);
+        Surface::text(*this, kStageX + kStageW - 16, kStageY + 20, out, 12,
+                      outLvl > vals[pCeiling] - 0.6f ? T.onAir : T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Surface::text(*this, kStageX + 16, kStageY + 20, "Shape width is stereo width. A lid means it's compressing.", 11,
+                      T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    void drawDetailed()
+    {
+        Surface::well(*this, 24, 70, 912, 112, 16.f);
+        Surface::text(*this, 32, 206, "Glue, Tone and Width in the simple view scale these settings.", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        static const char* names[4] = { "Lows", "Low mids", "High mids", "Highs" };
+        for (int b = 0; b < 4; ++b) {
+            const float x = colX(b);
+            Surface::well(*this, x - 8, 222, 218, 362, 16.f);
+            beginPath(); circle(x + 8, 244, 5); fillColor(T.band[b]); fill();
+            Surface::text(*this, x + 20, 244, names[b], 15, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+            char rng[32]; bandRange(b, rng, sizeof rng);
+            Surface::text(*this, x + 200, 244, rng, 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+            // compression bar under the header
+            const float gw = 192.f, gn = std::fmin(1.f, gr[b] / 18.f);
+            beginPath(); roundedRect(x + 4, 258, gw, 4, 2); fillColor(T.tickOff); fill();
+            if (gn > 0.005f) { beginPath(); roundedRect(x + 4, 258, gw * gn, 4, 2); fillColor(T.ink); fill(); }
+        }
     }
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UIAudioFixer)

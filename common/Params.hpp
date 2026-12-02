@@ -16,9 +16,15 @@ enum ParamId : uint32_t {
     pLimiterOn,
     pCeiling,
 
+    // simple-mode macros (scale the detailed settings)
+    pGlue,        // 0..100, 50 = detailed settings as-is, 0 = no compression
+    pWidthAll,    // 0..200 %, multiplies band widths (bass never widened)
+    pTone,        // -100 dark .. +100 bright, tilts the band gains
+
     // output (meter) parameters
     pGR1, pGR2, pGR3, pGR4,
     pInLevel, pOutLevel,
+    pBandLvl1, pBandLvl2, pBandLvl3, pBandLvl4,
 
     kParamCount
 };
@@ -59,6 +65,13 @@ inline ParamInfo getParamInfo(uint32_t i)
     case pOutputGain:return { "Output",        "output",   "dB", -24.f,  24.f,    0.f, false, false, false };
     case pLimiterOn: return { "Limiter",       "limiter",  "",     0.f,   1.f,    1.f, false, true,  false };
     case pCeiling:   return { "Ceiling",       "ceiling",  "dB", -12.f,   0.f,  -0.3f, false, false, false };
+    case pGlue:      return { "Glue",          "glue",     "%",    0.f, 100.f,   50.f, false, false, false };
+    case pWidthAll:  return { "Width",         "width",    "%",    0.f, 200.f,  100.f, false, false, false };
+    case pTone:      return { "Tone",          "tone",     "",  -100.f, 100.f,    0.f, false, false, false };
+    case pBandLvl1:  return { "Level Low",     "lvl1",     "dB", -60.f,   6.f,  -60.f, false, false, true };
+    case pBandLvl2:  return { "Level LowMid",  "lvl2",     "dB", -60.f,   6.f,  -60.f, false, false, true };
+    case pBandLvl3:  return { "Level HighMid", "lvl3",     "dB", -60.f,   6.f,  -60.f, false, false, true };
+    case pBandLvl4:  return { "Level High",    "lvl4",     "dB", -60.f,   6.f,  -60.f, false, false, true };
     case pGR1:       return { "GR Low",        "gr1",      "dB",   0.f,  30.f,    0.f, false, false, true };
     case pGR2:       return { "GR LowMid",     "gr2",      "dB",   0.f,  30.f,    0.f, false, false, true };
     case pGR3:       return { "GR HighMid",    "gr3",      "dB",   0.f,  30.f,    0.f, false, false, true };

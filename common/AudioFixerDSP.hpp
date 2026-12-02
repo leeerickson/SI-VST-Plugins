@@ -34,6 +34,7 @@ public:
     // meters (read after process)
     float meterGR[4] = { 0, 0, 0, 0 };  // dB of gain reduction (positive)
     float meterIn = -60.f, meterOut = -60.f;
+    float meterBand[4] = { -60.f, -60.f, -60.f, -60.f };   // band output peak, dB
 
     AudioFixerEngine() {
         for (uint32_t i = 0; i < kParamCount; ++i) params[i] = getParamInfo(i).def;
@@ -69,7 +70,7 @@ public:
         sSub.setTime(fs_, sm);  sSub.snap(subGainFromParam());
         sAir.setTime(fs_, sm);  sAir.snap(airGainFromParam());
         for (int b = 0; b < 4; ++b) {
-            sBandGain[b].setTime(fs_, sm);  sBandGain[b].snap(params[bandParam(b, bGain)]);
+            sBandGain[b].setTime(fs_, sm);  sBandGain[b].snap(params[bandParam(b, bGain)] + (b == 0 ? -4.f : b == 1 ? -1.5f : b == 2 ? 1.5f : 4.f) * params[pTone] * 0.01f);
             sWidth[b].setTime(fs_, sm);     sWidth[b].snap(params[bandParam(b, bWidth)] * 0.01f);
         }
     }
@@ -82,11 +83,18 @@ public:
         sSub.target = subGainFromParam();
         sAir.target = airGainFromParam();
         float thr[4], slope[4], attC[4], relC[4];
+        // simple-mode macros
+        const float glueK = std::min(2.f, std::max(0.f, params[pGlue] / 50.f));   // 0..2, 1 = as set
+        const float widthK = std::max(0.f, params[pWidthAll] * 0.01f);
+        static const float kTilt[4] = { -4.f, -1.5f, 1.5f, 4.f };
+        const float tone = params[pTone] * 0.01f;
         for (int b = 0; b < 4; ++b) {
-            sBandGain[b].target = params[bandParam(b, bGain)];
-            sWidth[b].target    = params[bandParam(b, bWidth)] * 0.01f;
-            thr[b]   = params[bandParam(b, bThresh)];
-            slope[b] = 1.0f / std::max(1.0f, params[bandParam(b, bRatio)]) - 1.0f;
+            sBandGain[b].target = params[bandParam(b, bGain)] + kTilt[b] * tone;
+            const float w = params[bandParam(b, bWidth)] * 0.01f;
+            sWidth[b].target = (b == 0) ? w * std::min(1.f, widthK) : std::min(2.5f, w * widthK);
+            const float ratio = 1.f + (std::max(1.0f, params[bandParam(b, bRatio)]) - 1.f) * glueK;
+            thr[b]   = params[bandParam(b, bThresh)] + (1.f - glueK) * 6.f;
+            slope[b] = 1.0f / ratio - 1.0f;
             attC[b]  = (float)std::exp(-1.0 / (fs_ * std::max(0.05f, params[bandParam(b, bAttack)]) * 0.001));
             relC[b]  = (float)std::exp(-1.0 / (fs_ * std::max(1.0f, params[bandParam(b, bRelease)]) * 0.001));
         }
@@ -100,7 +108,7 @@ public:
         const float envRel  = (float)std::exp(-1.0 / (fs_ * 0.050));
         const float knee = 6.0f;
 
-        float peakIn = 0.f, peakOut = 0.f, maxGR[4] = { 0, 0, 0, 0 };
+        float peakIn = 0.f, peakOut = 0.f, maxGR[4] = { 0, 0, 0, 0 }, bandPk[4] = { 0, 0, 0, 0 };
 
         for (uint32_t i = 0; i < n; ++i) {
             const float gIn = sIn.next();
@@ -170,6 +178,7 @@ public:
                 const float g = dbToGain(env + sBandGain[b].next());
                 const float w = sWidth[b].next();
                 const float L = band[b][0] * g, R = band[b][1] * g;
+                bandPk[b] = std::max(bandPk[b], std::max(std::fabs(L), std::fabs(R)));
                 const float M = 0.5f * (L + R), S = 0.5f * (L - R) * w;
                 sumL += M + S;
                 sumR += M - S;
@@ -190,7 +199,7 @@ public:
             peakOut = std::max(peakOut, std::max(std::fabs(oL), std::fabs(oR)));
         }
 
-        for (int b = 0; b < 4; ++b) meterGR[b] = maxGR[b];
+        for (int b = 0; b < 4; ++b) { meterGR[b] = maxGR[b]; meterBand[b] = std::max(-60.f, gainToDb(bandPk[b])); }
         meterIn  = std::max(-60.f, gainToDb(peakIn));
         meterOut = std::max(-60.f, gainToDb(peakOut));
     }
