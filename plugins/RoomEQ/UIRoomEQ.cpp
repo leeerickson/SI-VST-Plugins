@@ -109,7 +109,7 @@ protected:
         const float W = getWidth(), H = getHeight();
         beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
         Surface::text(*this, 32, 39, "Room EQ", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::chromeBadge(*this, 168, 18, 236, 42);
+        Surface::chromeBadge(*this, 138, 42, 17);
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
         if (surf.page == 1) drawSimple(); else drawDetailed();

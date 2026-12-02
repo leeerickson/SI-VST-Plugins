@@ -208,30 +208,23 @@ public:
         text(g, x + hw * 1.5f, y + h * 0.5f + 1, b, 13, sel ? T.white : T.inkSoft, true);
     }
 
-    // "By StreamingIdiot.com" in chrome script on a dark nameplate.
-    // NanoVG can't gradient-fill text, so the chrome is built from layers:
-    // drop shadow, a bright upper half, a darker "horizon" band and a lower half.
-    static void chromeBadge(NanoVG& g, float x, float y, float w, float h) {
-        // plate with a brushed-metal edge
-        g.beginPath(); g.roundedRect(x, y + 2, w, h, 9); g.fillColor(Color(0, 0, 0, 0.18f)); g.fill();
-        g.beginPath(); g.roundedRect(x, y, w, h, 9); g.fillColor(Color(18, 20, 26)); g.fill();
-        g.beginPath(); g.roundedRect(x + 1, y + 1, w - 2, h - 2, 8);
-        g.strokePaint(g.linearGradient(x, y, x, y + h, Color(205, 210, 216), Color(92, 98, 108)));
-        g.strokeWidth(1.6f); g.stroke();
-
+    // "By StreamingIdiot.com" in small brushed-steel script, stamped into the plate.
+    // NanoVG can't gradient-fill text, so the metal is built from layers: a light
+    // lower edge (stamped look), then lighter top, darker "horizon" band, mid bottom.
+    static void chromeBadge(NanoVG& g, float x, float cy, float size) {
         const char* s = "By StreamingIdiot.com";
-        const float size = h * 0.80f, cx = x + w * 0.5f, cy = y + h * 0.5f + 1.f;
         g.fontFace(kFontScriptName); g.fontSize(size);
-        g.textAlign(NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE);
-        auto layer = [&](float dx, float dy, Color c) { g.fillColor(c); g.text(cx + dx, cy + dy, s, nullptr); };
-        layer(1.2f, 1.8f, Color(0, 0, 0, 0.85f));                  // shadow
-        layer(-0.6f, -0.7f, Color(255, 255, 255, 0.55f));          // edge highlight
-        const float top = cy - size * 0.55f, mid = cy + size * 0.02f, band = size * 0.10f;
-        g.scissor(x, y, w, mid - y);                 layer(0, 0, Color(248, 250, 252));   // sky
-        g.scissor(x, mid, w, band);                  layer(0, 0, Color(96, 102, 114));    // horizon
-        g.scissor(x, mid + band, w, y + h - (mid + band)); layer(0, 0, Color(196, 201, 208)); // ground
+        g.textAlign(NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+        DGL_NAMESPACE::Rectangle<float> r;
+        g.textBounds(x, cy, s, nullptr, r);
+        const float w = r.getWidth() + 4, top = r.getY() - 2, h = r.getHeight() + 4;
+        auto layer = [&](float dx, float dy, Color c) { g.fillColor(c); g.text(x + dx, cy + dy, s, nullptr); };
+        layer(0.f, 1.f, Color(255, 255, 255, 0.85f));                    // stamped highlight
+        const float mid = cy + size * 0.02f, band = size * 0.09f;
+        g.scissor(x - 2, top, w, mid - top);               layer(0, 0, Color(138, 145, 157));  // upper
+        g.scissor(x - 2, mid, w, band);                    layer(0, 0, Color(90, 97, 110));    // horizon
+        g.scissor(x - 2, mid + band, w, top + h - (mid + band)); layer(0, 0, Color(116, 123, 136)); // lower
         g.resetScissor();
-        (void)top;
     }
 
 private:
