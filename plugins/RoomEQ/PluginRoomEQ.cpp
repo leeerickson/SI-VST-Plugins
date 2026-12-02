@@ -1,6 +1,7 @@
 // Room EQ - DPF plugin wrapper
 #include "DistrhoPlugin.hpp"
 #include "RoomEqDSP.hpp"
+#include "MicCal.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 # include <xmmintrin.h>
@@ -17,7 +18,7 @@ class PluginRoomEQ : public Plugin
 {
 public:
     PluginRoomEQ()
-        : Plugin(kRoomParamCount, 0, 0)
+        : Plugin(kRoomParamCount, 0, 1)   // 1 state: mic calibration
     {
         engine.setSampleRate(getSampleRate());
     }
@@ -57,6 +58,22 @@ protected:
         else                  p.hints = kParameterIsAutomatable | (info.integer ? kParameterIsInteger : 0);
         // measuring is not something to automate by accident
         if (index == rMeasure) p.hints = kParameterIsBoolean;
+    }
+
+    void initState(uint32_t, State& state) override
+    {
+        state.key = "mic_cal";
+        state.defaultValue = "";
+        state.label = "Mic calibration";
+        state.hints = 0;   // saved with the project, shared with the UI
+    }
+
+    void setState(const char* key, const char* value) override
+    {
+        if (std::strcmp(key, "mic_cal") != 0) return;
+        std::string name; float v[kRoomBands];
+        if (miccal::decode(value, name, v)) engine.setMicCal(v);
+        else engine.setMicCal(nullptr);
     }
 
     float getParameterValue(uint32_t index) const override

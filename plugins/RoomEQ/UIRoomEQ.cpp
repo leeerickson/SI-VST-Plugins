@@ -4,6 +4,9 @@
 #include "DistrhoUI.hpp"
 #include "RoomParams.hpp"
 #include "UiKit.hpp"
+#include "MicCal.hpp"
+#include <fstream>
+#include <sstream>
 
 START_NAMESPACE_DISTRHO
 
@@ -14,7 +17,7 @@ static Desc roomDesc(uint32_t i) {
     return { p.min, p.max, p.def, false, p.toggle, i == rMaxCut ? "dB-" : p.unit };
 }
 
-enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001 };
+enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003 };
 
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 // simple-view chart
@@ -45,13 +48,15 @@ public:
         surf.add(kButton, kBtnResetEq, 788, 518, 148, 32, "Clear correction", roomDesc(rEqOn), T.inkSoft, 1);
 
         // ---- detailed view ----
-        float x = 100.f; const float y = 124.f, dx = 150.f;
+        float x = 84.f; const float y = 124.f, dx = 124.f;
         surf.add(kKnob, rNoiseLevel,  x, y, 18, 0, "Noise level",  roomDesc(rNoiseLevel), T.onAir, 2); x += dx;
         surf.add(kKnob, rMeasureTime, x, y, 18, 0, "Measure for",  roomDesc(rMeasureTime), T.onAir, 2); x += dx;
         surf.add(kKnob, rLowLimit,    x, y, 18, 0, "Lowest note",  roomDesc(rLowLimit), T.ink, 2); x += dx;
         surf.add(kKnob, rHighLimit,   x, y, 18, 0, "Highest note", roomDesc(rHighLimit), T.ink, 2); x += dx;
         surf.add(kKnob, rMaxBoost,    x, y, 18, 0, "Max boost",    roomDesc(rMaxBoost), T.band[1], 2); x += dx;
         surf.add(kKnob, rMaxCut,      x, y, 18, 0, "Max cut",      roomDesc(rMaxCut), T.band[1], 2);
+        surf.add(kButton, kBtnLoadCal,  764, 86, 156, 30, "Load mic calibration", roomDesc(rEqOn), T.ink, 2);
+        surf.add(kButton, kBtnClearCal, 764, 150, 156, 24, "Remove calibration", roomDesc(rEqOn), T.inkSoft, 2);
         for (int k = 0; k < kRoomBands; ++k)
             surf.add(kVSlider, rBandBase + k, kEqX + k * kEqStep - 8, kEqY, 16, kEqH, "", roomDesc(rBandBase + k), T.band[1], 2);
 
@@ -84,6 +89,32 @@ protected:
         default:
             if (surf.setValue(index, value)) repaint();
         }
+    }
+
+    void stateChanged(const char* key, const char* value) override
+    {
+        if (std::strcmp(key, "mic_cal") != 0) return;
+        std::string name; float v[kRoomBands];
+        calName = miccal::decode(value, name, v) ? name : std::string();
+        calError.clear();
+        repaint();
+    }
+
+    void uiFileBrowserSelected(const char* filename) override
+    {
+        if (!filename) return;
+        std::ifstream f(filename, std::ios::binary);
+        std::stringstream ss; ss << f.rdbuf();
+        float v[kRoomBands];
+        const auto pts = miccal::parse(ss.str());
+        if (!f || !miccal::toBands(pts, v)) {
+            calError = "Not a calibration file. Try the .txt from Dayton.";
+            repaint(); return;
+        }
+        calName = miccal::baseName(filename);
+        calError.clear();
+        setState("mic_cal", miccal::encode(calName, v).c_str());
+        repaint();
     }
 
     void uiIdle() override
@@ -145,6 +176,7 @@ private:
     bool haveMeasurement = false, pendingApply = false;
     int status = kStatusIdle, idleTicks = 0;
     float progress = 0.f, micLvl = -90.f;
+    std::string calName, calError;
 
     bool anyCorrection() const {
         for (int k = 0; k < kRoomBands; ++k) if (std::fabs(vals[rBandBase + k]) > 0.05f) return true;
@@ -168,6 +200,8 @@ private:
         stepCard(332, 2, "Set the volume", levelSet);
         stepCard(640, 3, "Measure", status == kStatusDone);
 
+        if (!calName.empty())
+            Surface::text(*this, 304, 104, "Calibrated", 12, T.band[2], true, ALIGN_RIGHT | ALIGN_MIDDLE);
         // step 1: mic meter
         Surface::text(*this, 44, 134, "Send your measurement mic to this", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::text(*this, 44, 151, "plugin's sidechain input.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -266,6 +300,15 @@ private:
     {
         Surface::well(*this, 24, 70, 912, 120, 16.f);
         Surface::well(*this, 24, 206, 912, 378, 16.f);
+        {
+            char line[96];
+            if (!calError.empty()) Surface::text(*this, 842, 134, calError.c_str(), 10, T.onAir, false);
+            else {
+                if (calName.empty()) std::snprintf(line, sizeof line, "No calibration loaded");
+                else std::snprintf(line, sizeof line, "Using %s", calName.c_str());
+                Surface::text(*this, 842, 134, line, 11, calName.empty() ? T.inkSoft : T.band[2], !calName.empty());
+            }
+        }
         Surface::text(*this, 44, 228, "Correction per band. Drag to adjust; double-click a band to zero it.", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
 
         const float x0 = kEqX - 16, x1 = kEqX + (kRoomBands - 1) * kEqStep + 16;
@@ -298,6 +341,12 @@ private:
             if (vals[rTestNoise] > 0.5f) { surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f; setParameterValue(rTestNoise, 0.f); }
             setParameterValue(rMeasure, 0.f);   // fresh 0 -> 1 edge
             setParameterValue(rMeasure, 1.f);
+        } else if (id == kBtnLoadCal) {
+            DISTRHO_NAMESPACE::FileBrowserOptions opts;
+            opts.title = "Choose your mic calibration file (.txt)";
+            openFileBrowser(opts);
+        } else if (id == kBtnClearCal) {
+            if (!calName.empty()) { calName.clear(); calError.clear(); setState("mic_cal", ""); }
         } else if (id == kBtnResetEq) {
             for (int k = 0; k < kRoomBands; ++k) {
                 editParameter(rBandBase + k, true);

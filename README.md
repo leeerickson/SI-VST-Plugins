@@ -41,6 +41,8 @@ Flattens your speakers and room with pink noise and a measurement mic. Put it **
 4. Click **MEASURE** and keep the room quiet. The plugin plays pink noise for *Measure Time* seconds and compares what the mic hears with the noise it sent out, in 32 bands. It then copies the correction into the 32 EQ sliders.
 5. Fine-tune by hand if you like. **Amount** scales the whole correction, and **EQ ON** toggles it so you can compare.
 
+**Mic calibration:** measurement mics come with a calibration file that describes the mic's own small errors. For a Dayton Audio UMM-6, download yours from daytonaudio.com using the serial number on the mic. In Room EQ, open **Detailed** and click **Load mic calibration**, then pick the `.txt` file. Step 1 will show "Calibrated", and every measurement after that subtracts the mic's error. The file is saved with your project. The same format works for Dayton EMM-6 / iMM-6 and miniDSP UMIK files.
+
 Detailed settings:
 - **Low Limit / High Limit:** bands outside your speakers' real range are left alone (they're shaded in the UI), so the EQ never tries to force bass out of small speakers.
 - **Max Boost / Max Cut:** boosts are limited (6 dB by default) because deep dips from room reflections can't be fixed by boosting. Cuts can go deeper.

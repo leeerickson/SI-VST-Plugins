@@ -1,5 +1,7 @@
 // Offline tests for Room EQ: simulate a lumpy speaker/room, measure, correct, re-measure
 #include "../common/RoomEqDSP.hpp"
+#include "../common/MicCal.hpp"
+#include <string>
 #include <cstdio>
 #include <vector>
 
@@ -132,6 +134,49 @@ int main() {
       e3.process(L.data(), R.data(), nullptr, nullptr, oL.data(), oR.data(), 4096);
       double d = 0; for (int i = 0; i < 4096; ++i) d = std::max(d, (double)std::fabs(oL[i] - L[i]));
       check(d < 1e-6, "Flat EQ = bit-transparent-ish (max diff)", d); }
+
+    // Mic calibration: a mic that reads +5 dB hot around 10 kHz must not cause a 10 kHz cut once its cal file is loaded
+    {
+        Biquad micErr; micErr.peaking(FS, 10000, 0.8, 5.0);
+        // build a Dayton-style file: quoted header, freq dB phase
+        std::string txt = "\"Sens Factor =-19.59dB, SERNO: 1880171\"\n";
+        for (int i = 0; i <= 300; ++i) {
+            const double f = 10.0 * std::pow(2000.0, i / 300.0);
+            char line[64]; std::snprintf(line, sizeof line, "%.4f %.4f 15.33\n", f, 20 * std::log10(micErr.magnitudeAt(FS, f)));
+            txt += line;
+        }
+        const auto pts = miccal::parse(txt);
+        float cal[kRoomBands];
+        const bool ok = miccal::toBands(pts, cal);
+        check(ok && pts.size() == 301, "Cal file parsed (points)", (double)pts.size());
+        check(std::fabs(cal[29] - 20 * std::log10(micErr.magnitudeAt(FS, roomBandFreq(29)))) < 0.3, "Cal band value at 12.8k matches (dB)", cal[29]);
+        std::string name; float back[kRoomBands] = {};
+        check(miccal::decode(miccal::encode("1880171.txt", cal).c_str(), name, back) && name == "1880171.txt" && std::fabs(back[29] - cal[29]) < 0.01,
+              "Cal state round-trips", back[29]);
+
+        struct MicRoom : FakeRoom { Biquad e; float process(float x) { return FakeRoom::process(e.process(x)); } };
+        auto run = [&](bool useCal, float* c) {
+            RoomEqEngine e; e.setSampleRate(FS); e.setParam(rMeasureTime, 8.f);
+            if (useCal) e.setMicCal(cal);
+            MicRoom r; r.e = micErr;
+            // measure() takes FakeRoom*, so wrap via a lambda-compatible copy of its loop
+            e.setParam(rMeasure, 0.f); e.setParam(rMeasure, 1.f);
+            const uint32_t blk = 256; std::vector<float> z(blk, 0.f), sc(blk), oL(blk), oR(blk), prev(blk, 0.f);
+            while (e.status == kStatusMeasuring) {
+                for (uint32_t i = 0; i < blk; ++i) sc[i] = r.process(prev[i]);
+                e.process(z.data(), z.data(), sc.data(), nullptr, oL.data(), oR.data(), blk);
+                prev = oL;
+            }
+            for (int k = 0; k < kRoomBands; ++k) c[k] = e.measured[k];
+        };
+        float without[kRoomBands], with[kRoomBands];
+        run(false, without); run(true, with);
+        // band 28 = 10.25 kHz. Room alone gives about +1.2 there; the hot mic pushes it toward a cut.
+        // compare the EQ's combined response (bands overlap, so single slider values understate it)
+        RoomEqEngine ref; ref.setSampleRate(FS);
+        const double d = ref.eqResponseDb(with, 28) - ref.eqResponseDb(without, 28);
+        check(std::fabs(d - cal[28]) < 1.2, "Cal removes the mic's error at 10k (EQ response change vs cal, dB)", d);
+    }
 
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;

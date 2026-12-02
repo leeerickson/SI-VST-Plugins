@@ -38,6 +38,10 @@ public:
     float micLevelDb = -90.f;
     float measured[kRoomBands] = {};
 
+    // measurement-mic calibration per band (dB the mic reads too hot); subtracted from measurements
+    float micCal[kRoomBands] = {};
+    void setMicCal(const float* v) { for (int k = 0; k < kRoomBands; ++k) micCal[k] = v ? v[k] : 0.f; }
+
     static constexpr double kAnalyzerQ = 4.48;  // ~1/3.1 octave bands
     static constexpr double kEqQ = 3.0;         // a little wider for a smooth sum
 
@@ -212,7 +216,7 @@ private:
 
         double measDb[kRoomBands];
         for (int k = 0; k < kRoomBands; ++k)
-            measDb[k] = 10.0 * std::log10((micE[k] + 1e-20) / (refE[k] + 1e-20));
+            measDb[k] = 10.0 * std::log10((micE[k] + 1e-20) / (refE[k] + 1e-20)) - micCal[k];
         computeCorrection(measDb, measured);
         status = kStatusDone;
         progress = 1.f;
