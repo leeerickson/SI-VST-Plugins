@@ -61,7 +61,7 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-The UI typeface is Bai Jamjuree (SIL Open Font License, see `common/fonts/`).
+UI typefaces: Bai Jamjuree (SIL Open Font License) and Yellowtail (Apache 2.0) for the badge, licenses in `common/fonts/`.
 
 Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
 
