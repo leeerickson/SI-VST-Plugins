@@ -1,0 +1,321 @@
+// Room EQ - UI
+// Simple view: three steps (mic, level, measure) above a "your room vs correction" chart.
+// Detailed view: measurement settings and the 32 band sliders.
+#include "DistrhoUI.hpp"
+#include "RoomParams.hpp"
+#include "UiKit.hpp"
+
+START_NAMESPACE_DISTRHO
+
+using namespace uikit;
+
+static Desc roomDesc(uint32_t i) {
+    const RoomParamInfo p = getRoomParamInfo(i);
+    return { p.min, p.max, p.def, false, p.toggle, i == rMaxCut ? "dB-" : p.unit };
+}
+
+enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001 };
+
+static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
+// simple-view chart
+static constexpr float kChX = 24, kChY = 216, kChW = 912, kChH = 262;
+// detailed-view sliders
+static constexpr float kEqX = 74.f, kEqStep = 27.4f, kEqY = 250.f, kEqH = 270.f;
+
+class UIRoomEQ : public UI
+{
+public:
+    UIRoomEQ()
+        : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT)
+    {
+        loadFonts(*this);
+
+        surf.onSet    = [this](uint32_t p, float v) { if (p < kRoomParamCount) vals[p] = v; setParameterValue(p, v); repaint(); };
+        surf.onEdit   = [this](uint32_t p, bool s)  { editParameter(p, s); };
+        surf.onButton = [this](uint32_t id) { buttonPressed(id); };
+
+        // always visible
+        surf.add(kToggle, rEqOn, 600, 26, 150, 24, "Correction on", roomDesc(rEqOn), T.band[1], 0);
+
+        // ---- simple view ----
+        surf.add(kToggle, rTestNoise, 352, 162, 200, 26, "Play test noise", roomDesc(rTestNoise), T.onAir, 1);
+        surf.add(kButton, kBtnMeasure, 662, 132, 250, 42, "Measure my room", roomDesc(rMeasure), T.ink, 1);
+        surf.add(kKnob, rAmount,     420, 532, 22, 0, "Strength", roomDesc(rAmount), T.band[1], 1);
+        surf.add(kKnob, rOutputTrim, 540, 532, 22, 0, "Output",   roomDesc(rOutputTrim), T.ink, 1);
+        surf.add(kButton, kBtnResetEq, 788, 518, 148, 32, "Clear correction", roomDesc(rEqOn), T.inkSoft, 1);
+
+        // ---- detailed view ----
+        float x = 100.f; const float y = 124.f, dx = 150.f;
+        surf.add(kKnob, rNoiseLevel,  x, y, 18, 0, "Noise level",  roomDesc(rNoiseLevel), T.onAir, 2); x += dx;
+        surf.add(kKnob, rMeasureTime, x, y, 18, 0, "Measure for",  roomDesc(rMeasureTime), T.onAir, 2); x += dx;
+        surf.add(kKnob, rLowLimit,    x, y, 18, 0, "Lowest note",  roomDesc(rLowLimit), T.ink, 2); x += dx;
+        surf.add(kKnob, rHighLimit,   x, y, 18, 0, "Highest note", roomDesc(rHighLimit), T.ink, 2); x += dx;
+        surf.add(kKnob, rMaxBoost,    x, y, 18, 0, "Max boost",    roomDesc(rMaxBoost), T.band[1], 2); x += dx;
+        surf.add(kKnob, rMaxCut,      x, y, 18, 0, "Max cut",      roomDesc(rMaxCut), T.band[1], 2);
+        for (int k = 0; k < kRoomBands; ++k)
+            surf.add(kVSlider, rBandBase + k, kEqX + k * kEqStep - 8, kEqY, 16, kEqH, "", roomDesc(rBandBase + k), T.band[1], 2);
+
+        for (uint32_t i = 0; i < kRoomParamCount; ++i) {
+            const RoomParamInfo p = getRoomParamInfo(i);
+            if (!p.output) { surf.setValue(i, p.def); vals[i] = p.def; }
+        }
+    }
+
+protected:
+    void parameterChanged(uint32_t index, float value) override
+    {
+        if (index < kRoomParamCount) vals[index] = value;
+        if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)kRoomParamCount) {
+            measured[index - rMeasuredBase] = value; repaint(); return;
+        }
+        switch (index) {
+        case rStatus: {
+            const int st = (int)std::lround(value);
+            if (st == kStatusDone && status == kStatusMeasuring) { pendingApply = true; idleTicks = 0; }
+            status = st;
+            if (Control* b = surf.findButton(kBtnMeasure)) {
+                b->label = st == kStatusMeasuring ? "Stop" : (st == kStatusDone ? "Measure again" : "Measure my room");
+                b->color = st == kStatusMeasuring ? T.onAir : T.ink;
+            }
+            repaint(); return;
+        }
+        case rProgress: progress = value; repaint(); return;
+        case rMicLevel: micLvl = value; repaint(); return;
+        default:
+            if (surf.setValue(index, value)) repaint();
+        }
+    }
+
+    void uiIdle() override
+    {
+        // give the measured values a moment to arrive after the status flips, then apply them
+        if (pendingApply && ++idleTicks >= 4) {
+            pendingApply = false;
+            haveMeasurement = true;
+            for (int k = 0; k < kRoomBands; ++k) {
+                editParameter(rBandBase + k, true);
+                setParameterValue(rBandBase + k, measured[k]);
+                editParameter(rBandBase + k, false);
+                surf.setValue(rBandBase + k, measured[k]);
+                vals[rBandBase + k] = measured[k];
+            }
+            setParameterValue(rMeasure, 0.f);
+            repaint();
+        }
+    }
+
+    void onNanoDisplay() override
+    {
+        const float W = getWidth(), H = getHeight();
+        beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
+        Surface::text(*this, 32, 39, "Room EQ", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
+
+        if (surf.page == 1) drawSimple(); else drawDetailed();
+        surf.draw(*this);
+        if (surf.page == 1) drawMeasureProgress();
+    }
+
+    bool onMouse(const MouseEvent& ev) override
+    {
+        const double x = ev.pos.getX(), y = ev.pos.getY();
+        if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
+            surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
+            repaint(); return true;
+        }
+        if (surf.mouse(ev.button, ev.press, x, y, ev.mod, ev.time)) { repaint(); return true; }
+        return false;
+    }
+    bool onMotion(const MotionEvent& ev) override
+    {
+        if (surf.motion(ev.pos.getX(), ev.pos.getY(), ev.mod)) { repaint(); return true; }
+        return false;
+    }
+    bool onScroll(const ScrollEvent& ev) override
+    {
+        if (surf.scroll(ev.pos.getX(), ev.pos.getY(), ev.delta.getY(), ev.mod)) { repaint(); return true; }
+        return false;
+    }
+
+private:
+    Surface surf;
+    float vals[kRoomParamCount] = {};
+    float measured[kRoomBands] = {};
+    bool haveMeasurement = false, pendingApply = false;
+    int status = kStatusIdle, idleTicks = 0;
+    float progress = 0.f, micLvl = -90.f;
+
+    bool anyCorrection() const {
+        for (int k = 0; k < kRoomBands; ++k) if (std::fabs(vals[rBandBase + k]) > 0.05f) return true;
+        return false;
+    }
+
+    // ---------- simple view ----------
+    void stepCard(float x, int n, const char* title, bool done) {
+        Surface::well(*this, x, 76, 296, 124, 16.f);
+        beginPath(); circle(x + 28, 104, 13); fillColor(done ? T.band[2] : T.ink); fill();
+        char num[4]; std::snprintf(num, sizeof num, "%d", n);
+        Surface::text(*this, x + 28, 105, num, 14, T.white, true);
+        Surface::text(*this, x + 50, 104, title, 17, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    void drawSimple()
+    {
+        const bool micOk = micLvl > -70.f, micHot = micLvl > -6.f;
+        const bool levelSet = vals[rTestNoise] > 0.5f || status == kStatusDone;
+        stepCard(24,  1, "Connect your mic", micOk || status == kStatusDone);
+        stepCard(332, 2, "Set the volume", levelSet);
+        stepCard(640, 3, "Measure", status == kStatusDone);
+
+        // step 1: mic meter
+        Surface::text(*this, 44, 134, "Send your measurement mic to this", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, 44, 151, "plugin's sidechain input.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        const float mn = std::fmax(0.f, std::fmin(1.f, (micLvl + 80.f) / 80.f));
+        beginPath(); roundedRect(44, 170, 180, 10, 5); fillColor(T.tickOff); fill();
+        if (mn > 0.01f) { beginPath(); roundedRect(44, 170, 180 * mn, 10, 5); fillColor(micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft)); fill(); }
+        Surface::text(*this, 236, 175, micHot ? "Too loud" : (micOk ? "Hearing you" : "No signal"), 12,
+                      micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft), true, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // step 2
+        Surface::text(*this, 352, 134, "Start low, then raise your speakers", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, 352, 151, "until the noise is comfortably loud.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // step 3 text
+        const char* msg = "About 10 seconds. Keep the room quiet.";
+        Color mc = T.inkSoft;
+        if (status == kStatusMeasuring) { msg = "Listening... keep the room quiet."; mc = T.onAir; }
+        else if (status == kStatusDone) { msg = "Done. Your correction is on."; mc = T.band[2]; }
+        else if (status == kStatusNoMic) { msg = "Couldn't hear the mic. Check step 1."; mc = T.onAir; }
+        char tmsg[64];
+        if (status == kStatusIdle) { std::snprintf(tmsg, sizeof tmsg, "About %.0f seconds. Keep the room quiet.", vals[rMeasureTime] + 1.f); msg = tmsg; }
+        Surface::text(*this, 662, 186, msg, 12, mc, status != kStatusIdle, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        drawChart();
+
+        // bottom row
+        Surface::text(*this, 32, 520, "Strength scales the whole correction.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, 32, 538, "Bypass Room EQ when you export a mix.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    void drawMeasureProgress()
+    {
+        if (status != kStatusMeasuring) return;
+        // progress fills under the measure button
+        beginPath(); roundedRect(662, 178, 250, 4, 2); fillColor(T.tickOff); fill();
+        beginPath(); roundedRect(662, 178, 250 * progress, 4, 2); fillColor(T.onAir); fill();
+    }
+
+    static float fx(double f) { return kChX + 56 + (kChW - 80) * (float)(std::log10(f / 20.0) / 3.0); }
+    static float dy(float db) { return kChY + 30 + (kChH - 66) * (1.f - (db + 15.f) / 30.f); }
+
+    void drawChart()
+    {
+        Surface::well(*this, kChX, kChY, kChW, kChH, 18.f);
+        // grid: dB lines and decade marks
+        for (int db = -12; db <= 12; db += 6) {
+            const float y = dy((float)db);
+            beginPath(); moveTo(fx(20), y); lineTo(fx(20000), y);
+            strokeColor(db == 0 ? Color(T.ink, T.well, 0.55f) : Color(T.ink, T.well, 0.88f)); strokeWidth(1.f); stroke();
+            char b[8]; std::snprintf(b, sizeof b, db == 0 ? "0" : "%+d", db);
+            Surface::text(*this, fx(20) - 10, y, b, 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
+        static const double marks[] = { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 };
+        static const char* mlab[] = { "20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k" };
+        for (int i = 0; i < 10; ++i)
+            Surface::text(*this, fx(marks[i]), kChY + kChH - 20, mlab[i], 11, T.inkSoft);
+
+        const bool show = haveMeasurement || anyCorrection();
+        if (!show) {
+            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f - 14, "Your room will show up here", 17, T.ink, true);
+            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f + 10,
+                          "After measuring you'll see what your speakers and room do to the sound, and the fix.", 13, T.inkSoft);
+            return;
+        }
+        // "your room" = inverse of the correction, as a filled shape around 0 dB
+        const float amt = vals[rEqOn] > 0.5f ? vals[rAmount] * 0.01f : 0.f;
+        beginPath();
+        moveTo(fx(roomBandFreq(0)), dy(0));
+        for (int k = 0; k < kRoomBands; ++k) lineTo(fx(roomBandFreq(k)), dy(-vals[rBandBase + k]));
+        lineTo(fx(roomBandFreq(kRoomBands - 1)), dy(0));
+        closePath();
+        fillColor(Color(T.ink, T.well, 0.80f)); fill();
+        beginPath();
+        for (int k = 0; k < kRoomBands; ++k) {
+            const float x = fx(roomBandFreq(k)), y = dy(-vals[rBandBase + k]);
+            if (k == 0) moveTo(x, y); else lineTo(x, y);
+        }
+        strokeColor(Color(T.ink, T.well, 0.45f)); strokeWidth(1.5f); stroke();
+        // correction curve
+        beginPath();
+        for (int k = 0; k < kRoomBands; ++k) {
+            const float x = fx(roomBandFreq(k)), y = dy(vals[rBandBase + k] * amt);
+            if (k == 0) moveTo(x, y); else lineTo(x, y);
+        }
+        strokeColor(T.band[1]); strokeWidth(3.f); lineJoin(ROUND); stroke();
+
+        // legend, plain words
+        beginPath(); roundedRect(kChX + 64, kChY + 18, 18, 8, 3); fillColor(Color(T.ink, T.well, 0.6f)); fill();
+        Surface::text(*this, kChX + 88, kChY + 22, "Your room", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        beginPath(); roundedRect(kChX + 170, kChY + 19, 18, 5, 2); fillColor(T.band[1]); fill();
+        Surface::text(*this, kChX + 194, kChY + 22, amt > 0.f ? "Correction" : "Correction (off)", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    // ---------- detailed view ----------
+    void drawDetailed()
+    {
+        Surface::well(*this, 24, 70, 912, 120, 16.f);
+        Surface::well(*this, 24, 206, 912, 378, 16.f);
+        Surface::text(*this, 44, 228, "Correction per band. Drag to adjust; double-click a band to zero it.", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        const float x0 = kEqX - 16, x1 = kEqX + (kRoomBands - 1) * kEqStep + 16;
+        auto ydb = [](float db) { return kEqY + kEqH * (1.f - (db + 24.f) / 36.f); };
+        for (int db = -24; db <= 12; db += 6) {
+            const float y = ydb((float)db);
+            beginPath(); moveTo(x0, y); lineTo(x1, y);
+            strokeColor(db == 0 ? Color(T.ink, T.well, 0.55f) : Color(T.ink, T.well, 0.88f)); strokeWidth(1.f); stroke();
+            char b[8]; std::snprintf(b, sizeof b, db == 0 ? "0" : "%+d", db);
+            Surface::text(*this, x0 - 8, y, b, 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
+        const float lo = vals[rLowLimit], hi = vals[rHighLimit];
+        for (int k = 0; k < kRoomBands; ++k) {
+            const float xx = kEqX + k * kEqStep;
+            const double f = roomBandFreq(k);
+            if (f < lo || f > hi) {   // outside the speakers' range: left alone
+                beginPath(); roundedRect(xx - kEqStep * 0.5f + 1, kEqY - 8, kEqStep - 2, kEqH + 16, 6);
+                fillColor(Color(T.ink, T.well, 0.93f)); fill();
+            }
+            char lbl[12]; roomFreqLabel(k, lbl, sizeof lbl);
+            Surface::text(*this, xx, kEqY + kEqH + (k % 2 ? 36 : 22), lbl, 10, T.inkSoft);
+        }
+        Surface::text(*this, 916, 228, "Shaded bands are outside your speakers' range.", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+    }
+
+    void buttonPressed(uint32_t id)
+    {
+        if (id == kBtnMeasure) {
+            if (status == kStatusMeasuring) { setParameterValue(rMeasure, 0.f); return; }
+            if (vals[rTestNoise] > 0.5f) { surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f; setParameterValue(rTestNoise, 0.f); }
+            setParameterValue(rMeasure, 0.f);   // fresh 0 -> 1 edge
+            setParameterValue(rMeasure, 1.f);
+        } else if (id == kBtnResetEq) {
+            for (int k = 0; k < kRoomBands; ++k) {
+                editParameter(rBandBase + k, true);
+                setParameterValue(rBandBase + k, 0.f);
+                editParameter(rBandBase + k, false);
+                surf.setValue(rBandBase + k, 0.f);
+                vals[rBandBase + k] = 0.f;
+            }
+            haveMeasurement = false;
+        }
+        repaint();
+    }
+
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UIRoomEQ)
+};
+
+UI* createUI()
+{
+    return new UIRoomEQ();
+}
+
+END_NAMESPACE_DISTRHO

@@ -1,0 +1,138 @@
+// Offline tests for Room EQ: simulate a lumpy speaker/room, measure, correct, re-measure
+#include "../common/RoomEqDSP.hpp"
+#include <cstdio>
+#include <vector>
+
+using namespace afx;
+static const double FS = 48000.0;
+static int failures = 0;
+static void check(bool ok, const char* what, double v) {
+    std::printf("[%s] %-58s %9.3f\n", ok ? "PASS" : "FAIL", what, v);
+    if (!ok) ++failures;
+}
+
+// Fake "speakers + room": boomy 80 Hz, dip at 2.5 kHz, rolled-off highs, 4 ms delay, mic noise
+struct FakeRoom {
+    Biquad boom, dip, hf, lf;
+    std::vector<float> delay; size_t pos = 0;
+    uint32_t s = 99;
+    float gain;
+    FakeRoom(float g = 0.3f) : delay(192, 0.f), gain(g) {
+        boom.peaking(FS, 80, 2.0, 7.0);
+        dip.peaking(FS, 2500, 1.5, -6.0);
+        hf.lowpass(FS, 12000, 0.6);
+        lf.highpass(FS, 35, 0.7);     // speaker can't go below ~35 Hz
+    }
+    float process(float x) {
+        float y = lf.process(hf.process(dip.process(boom.process(x)))) * gain;
+        const float d = delay[pos]; delay[pos] = y; pos = (pos + 1) % delay.size();
+        s = s * 1664525u + 1013904223u;
+        return d + ((s >> 9) / 4194304.f - 1.f) * 1e-4f;  // ~-80 dB mic noise
+    }
+};
+
+// Runs a full measurement with the engine output fed through the room into the sidechain.
+// Returns status; fills meas[] (engine's computed correction).
+static int measure(RoomEqEngine& e, FakeRoom* room, float* corr) {
+    e.setParam(rMeasure, 0.f); e.setParam(rMeasure, 1.f);
+    const uint32_t blk = 256;
+    std::vector<float> inL(blk, 0.f), inR(blk, 0.f), scL(blk, 0.f), scR(blk, 0.f), oL(blk), oR(blk);
+    std::vector<float> prev(blk, 0.f);
+    for (int guard = 0; guard < 100000 && e.status == kStatusMeasuring; ++guard) {
+        // sidechain for this block = room response to previous block's output (one block late, like a real DAW)
+        for (uint32_t i = 0; i < blk; ++i) scL[i] = room ? room->process(prev[i]) : 0.f;
+        e.process(inL.data(), inR.data(), scL.data(), scR.data(), oL.data(), oR.data(), blk);
+        prev = oL;
+    }
+    for (int k = 0; k < kRoomBands; ++k) corr[k] = e.measured[k];
+    return e.status;
+}
+
+// Measure the real response of (EQ -> room) with pink noise through the main path, per band (dB, normalised)
+static void verifyResponse(RoomEqEngine& e, FakeRoom& room, double* respDb) {
+    PinkNoise pn; pn.s = 777;
+    Biquad aIn[kRoomBands], aOut[kRoomBands];
+    for (int k = 0; k < kRoomBands; ++k) { aIn[k].bandpass(FS, roomBandFreq(k), 4.48); aOut[k] = aIn[k]; }
+    double eIn[kRoomBands] = {}, eOut[kRoomBands] = {};
+    const uint32_t blk = 256; const int nBlocks = (int)(FS * 12 / blk);
+    std::vector<float> L(blk), R(blk), oL(blk), oR(blk);
+    for (int b = 0; b < nBlocks; ++b) {
+        for (uint32_t i = 0; i < blk; ++i) { L[i] = R[i] = pn.next() * 0.1f; }
+        e.process(L.data(), R.data(), nullptr, nullptr, oL.data(), oR.data(), blk);
+        for (uint32_t i = 0; i < blk; ++i) {
+            const float m = room.process(oL[i]);
+            if (b > nBlocks / 10) for (int k = 0; k < kRoomBands; ++k) {
+                const float x = aIn[k].process(L[i]), y = aOut[k].process(m);
+                eIn[k] += x * x; eOut[k] += y * y;
+            } else for (int k = 0; k < kRoomBands; ++k) { aIn[k].process(L[i]); aOut[k].process(m); }
+        }
+    }
+    double sum = 0; int cnt = 0;
+    for (int k = 0; k < kRoomBands; ++k) {
+        respDb[k] = 10 * std::log10(eOut[k] / eIn[k]);
+        if (roomBandFreq(k) >= 100 && roomBandFreq(k) <= 10000) { sum += respDb[k]; ++cnt; }
+    }
+    for (int k = 0; k < kRoomBands; ++k) respDb[k] -= sum / cnt;
+}
+
+int main() {
+    // Pink noise sanity: unit RMS and -3 dB/octave
+    {
+        PinkNoise p; double ms = 0; const int N = 480000;
+        Biquad b1k, b2k; b1k.bandpass(FS, 1000, 4.48); b2k.bandpass(FS, 2000, 4.48);
+        double e1 = 0, e2 = 0;
+        for (int i = 0; i < N; ++i) { const float x = p.next(); ms += x * x; const float a = b1k.process(x), b = b2k.process(x); e1 += a * a; e2 += b * b; }
+        check(std::fabs(10 * std::log10(ms / N)) < 1.0, "Pink noise RMS ~0 dB", 10 * std::log10(ms / N));
+        check(std::fabs(10 * std::log10(e2 / e1)) < 0.6, "Pink: equal energy per proportional band (dB diff)", 10 * std::log10(e2 / e1));
+    }
+
+    // Before correction
+    double before[kRoomBands];
+    { RoomEqEngine e; e.setSampleRate(FS); e.setParam(rEqOn, 0.f); FakeRoom room; verifyResponse(e, room, before); }
+
+    // Measure
+    RoomEqEngine e; e.setSampleRate(FS);
+    e.setParam(rMeasureTime, 10.f);
+    FakeRoom room;
+    float corr[kRoomBands];
+    const int st = measure(e, &room, corr);
+    check(st == kStatusDone, "Measurement completes (status 2)", st);
+
+    // Apply (what the UI does: copy measured values into the EQ band parameters)
+    e.setParam(rMeasure, 0.f);
+    for (int k = 0; k < kRoomBands; ++k) e.setParam(rBandBase + k, corr[k]);
+    FakeRoom room2;
+    double after[kRoomBands];
+    verifyResponse(e, room2, after);
+
+    double worstBefore = 0, worstAfter = 0;
+    std::printf("\n  band      before   EQ set   after\n");
+    for (int k = 0; k < kRoomBands; ++k) {
+        const double f = roomBandFreq(k);
+        std::printf("  %7.0f  %7.2f  %7.2f  %7.2f\n", f, before[k], corr[k], after[k]);
+        if (f >= 50 && f <= 14000) { worstBefore = std::max(worstBefore, std::fabs(before[k])); worstAfter = std::max(worstAfter, std::fabs(after[k])); }
+    }
+    std::printf("\n");
+    check(worstBefore > 5.0, "Room is lumpy before (max dev dB, 50-14k)", worstBefore);
+    check(worstAfter < 2.0, "Flat after correction (max dev dB, 50-14k)", worstAfter);
+
+    // Respect limits: no boost above Max Boost, nothing outside range
+    float mx = -99; for (int k = 0; k < kRoomBands; ++k) mx = std::max(mx, corr[k]);
+    check(mx <= e.params[rMaxBoost] + 2.5f, "Boost stays near Max Boost limit (max band dB)", mx);
+    check(corr[0] == 0.f, "No correction at 20 Hz (below Low Limit)", corr[0]);
+
+    // No mic connected
+    { RoomEqEngine e2; e2.setSampleRate(FS); e2.setParam(rMeasureTime, 5.f); float c[kRoomBands];
+      check(measure(e2, nullptr, c) == kStatusNoMic, "No mic -> status 'no mic signal' (3)", e2.status); }
+
+    // Main audio passes untouched when EQ is flat
+    { RoomEqEngine e3; e3.setSampleRate(FS);
+      std::vector<float> L(4096), R(4096), oL(4096), oR(4096);
+      for (int i = 0; i < 4096; ++i) L[i] = R[i] = std::sin(i * 0.05f) * 0.5f;
+      e3.process(L.data(), R.data(), nullptr, nullptr, oL.data(), oR.data(), 4096);
+      double d = 0; for (int i = 0; i < 4096; ++i) d = std::max(d, (double)std::fabs(oL[i] - L[i]));
+      check(d < 1e-6, "Flat EQ = bit-transparent-ish (max diff)", d); }
+
+    std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
+    return failures ? 1 : 0;
+}
