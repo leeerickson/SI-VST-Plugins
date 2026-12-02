@@ -163,7 +163,7 @@ private:
     {
         const bool micOk = micLvl > -70.f, micHot = micLvl > -6.f;
         const bool levelSet = vals[rTestNoise] > 0.5f || status == kStatusDone;
-        stepCard(24,  1, "Connect your mic", micOk);
+        stepCard(24,  1, "Connect your mic", micOk || status == kStatusDone);
         stepCard(332, 2, "Set the volume", levelSet);
         stepCard(640, 3, "Measure", status == kStatusDone);
 
