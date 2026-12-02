@@ -27,7 +27,7 @@ protected:
     const char* getDescription() const override { return "Multiband compressor, stereo widener and octave up/down harmonic repair."; }
     const char* getMaker() const override       { return "StreamingIdiot"; }
     const char* getHomePage() const override    { return "https://streamingidiot.com"; }
-    const char* getLicense() const override     { return "ISC"; }
+    const char* getLicense() const override     { return "GPL-3.0-or-later"; }
     uint32_t getVersion() const override        { return d_version(1, 0, 0); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override

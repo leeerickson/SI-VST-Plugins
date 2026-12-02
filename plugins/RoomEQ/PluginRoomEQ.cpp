@@ -27,7 +27,7 @@ protected:
     const char* getDescription() const override { return "Measures your speakers with pink noise and a mic on the sidechain, then flattens them with a 32-band EQ."; }
     const char* getMaker() const override       { return "StreamingIdiot"; }
     const char* getHomePage() const override    { return "https://streamingidiot.com"; }
-    const char* getLicense() const override     { return "ISC"; }
+    const char* getLicense() const override     { return "GPL-3.0-or-later"; }
     uint32_t getVersion() const override        { return d_version(1, 0, 0); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
