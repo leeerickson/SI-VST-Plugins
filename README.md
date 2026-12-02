@@ -1,0 +1,55 @@
+# StreamingIdiot Plugins
+
+Two audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+
+## Audio Fixer
+
+An all-in-one fixer for a mix or a master.
+
+Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-band split → per-band compressor + stereo width → Output → Limiter**
+
+| Section | Controls | What it does |
+|---|---|---|
+| Harmonic repair | Sub Octave, Sub Source | Takes the bass below *Sub Source* and generates a copy **one octave lower** (flip-flop sub-harmonic divider, like a dbx 120 / octave pedal), then mixes it in. Adds low-end weight to thin recordings. |
+| | Air Octave, Air Source | Takes the highs above *Air Source* and generates a copy **one octave higher** (analytic-signal frequency doubling), then mixes it in. Restores sparkle to dull or MP3-like audio. Content above the Nyquist limit is filtered out so it can't alias. |
+| Crossovers | 3 crossover frequencies | Splits into Low / Low-Mid / High-Mid / High with 4th-order Linkwitz-Riley filters. When nothing is compressing, the bands sum back to perfectly flat. |
+| Each band | Threshold, Ratio, Attack, Release | Compressor (soft knee, stereo-linked peak detection). The meter shows gain reduction. |
+| | Gain / EQ | Make-up gain, which also works as a broad 4-band EQ. |
+| | Width | Mid/side stereo width for that band: 0% = mono, 100% = unchanged, 200% = extra wide. Keep the Low band under 100% so the bass stays mono and punchy. |
+| Output | Output, Ceiling, Limiter | Output gain, then a peak limiter that never lets the output go past the Ceiling. |
+
+**Starting point:** set Sub Octave to 20–35% and Air Octave to 15–30%, then lower each band's Threshold until its meter shows 2–4 dB of gain reduction. Balance the bands with Gain / EQ and set the Ceiling to -1 dB.
+
+## Room EQ
+
+Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**.
+
+1. Put a measurement mic (an omni like the Behringer ECM8000 or Dayton EMM-6, or a USB measurement mic) at your listening position, at ear height, pointing at the ceiling.
+2. Create an audio track for the mic and **route it to Room EQ's sidechain input**. In Reaper, use track routing to channels 3/4. In Cubase, Studio One, Ableton or FL Studio, use the plugin's sidechain selector. Don't monitor the mic track through the speakers.
+3. **Turn your monitor volume down first.** Click **TEST NOISE** and raise the speakers to a comfortable, moderately loud level (around 75–80 dB SPL). The MIC meter should sit in the green.
+4. Click **MEASURE** and keep the room quiet. The plugin plays pink noise for *Measure Time* seconds and compares what the mic hears with the noise it sent out, in 32 bands. It then copies the correction into the 32 EQ sliders.
+5. Fine-tune by hand if you like. **Amount** scales the whole correction, and **EQ ON** toggles it so you can compare.
+
+Settings:
+- **Low Limit / High Limit:** bands outside your speakers' real range are left alone (they're shaded in the UI), so the EQ never tries to force bass out of small speakers.
+- **Max Boost / Max Cut:** boosts are limited (6 dB by default) because deep dips from room reflections can't be fixed by boosting. Cuts can go deeper.
+- Neighbouring bands are smoothed, and the EQ gains are fitted so the *combined* response of the filters hits the target.
+
+Notes:
+- This corrects the frequency balance at **one listening position**. It can't fix timing problems or very narrow room-mode notches. For best results, measure 2–3 times and compare.
+- Use it for monitoring only. **Bypass it when you render or export a mix**, because it's meant for your room, not your listeners.
+- The EQ settings are saved with your project, like any other plugin settings.
+
+## Building
+
+```bash
+git clone --recursive <this repo>
+make test                    # offline DSP tests
+make                         # native build (Linux)
+# Windows 64-bit from Linux:
+make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
+```
+
+Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
+
+Install on Windows by copying the `.vst3` folders to `C:\Program Files\Common Files\VST3\` and rescanning plugins in your DAW.
