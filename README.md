@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Five audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Six audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Audio Fixer
 
@@ -117,6 +117,21 @@ A tempo-synced echo that lives in the middle, so repeats never muddy the low end
 - **Presets** (pulldown in the header): Slapback, Vocal Quarter, Dotted Eighth, Ping-Pong Eighths, Tape Echo, Telephone Echo, Dub Throw, Subtle Space, Ambient Wash and Start Fresh.
 - **Mix:** how loud the echoes are. **Feedback:** how many repeats. **Wobble:** tape-style drift in pitch. **Duck:** echoes step back while you are talking or playing, and come forward in the gaps.
 
+## Upmixer
+
+Turns a stereo file into 5.1 surround inside a room or outdoor space. Put it on a **5.1 track**: when you drop a stereo clip there, Audition places it on the front left and right channels, and Upmixer builds the other four. Anything already on the centre, LFE or surround channels passes straight through.
+
+- **Center:** sound that is the same in both channels (usually voices and lead instruments) moves to the centre speaker, so dialogue stays anchored. Hard-panned sounds stay where they are.
+- **Surround:** the uncorrelated part of the mix (room sound, reverb, wide pads) is sent to the rear speakers, delayed slightly (**Rear delay**) and decorrelated so it wraps around you instead of pulling the image backwards.
+- **LFE:** bass below the **LFE below** crossover (60–150 Hz) goes to the subwoofer channel.
+- **Room** and **Environment:** reflections from the space arrive from the directions they really would, in all five speakers, followed by a reverb tail. Rooms (Small Room, Studio, Living Room, Club, Concert Hall, Arena, Church) use wall reflections calculated from the room's size and where you stand. Outdoor spaces have no tail to speak of: Open Field is just the ground, Park and Forest have trees scattered around, City Street has buildings either side, Stadium has the stands all around, and Canyon has distant rock walls that echo back.
+- **The space view:** drag the listener closer to the stage or further back (the same as the **Distance** knob). Further back means more room and less direct sound. The five speakers glow with their levels.
+- **Width:** how wide the front stage is.
+- **Hear as stereo:** folds the 5.1 result down to stereo so you can check it still works for people without surround speakers.
+- **Presets:** Film Dialogue, Live Concert, Music Wide, Podcast in a Room, Club Night, Stadium Event, Cathedral Choir, Outdoor Park, City Street, Canyon Echo and Start Fresh.
+
+Upmixer runs 1024 samples (about 21 ms at 48 kHz) behind and reports this latency to the DAW. Channel order is the standard L, R, C, LFE, Ls, Rs. The build applies a one-line patch to DPF (`patches/`) so a six-channel plugin is announced to the host as 5.1 rather than 6.0.
+
 ## Building
 
 ```bash
@@ -127,7 +142,7 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold). UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
 
 Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
 

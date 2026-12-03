@@ -125,8 +125,7 @@ protected:
     void onNanoDisplay() override
     {
         background(*this, kW, kH);
-        logo.draw(*this, 28, 40, 30);
-        titleBadge(*this, 168, 40, "Voice Studio");
+        pluginLogo(*this, 16, 40, "VOICE", "STUDIO", kGlyphVoice);
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
         drawSignalLine();
@@ -170,7 +169,6 @@ protected:
 
 private:
     Surface surf;
-    Logo logo;
     float vals[kVoiceParamCount] = {};
     PresetMenu menu;
     float defs[kVoiceParamCount] = {};

@@ -420,6 +420,8 @@ public:
     bool open = false;
     float x = 0, y = 0, w = 220, h = 36, listW = 380;
     bool alignRight = false;   // open the list leftwards from the button's right edge
+    const char* label = "Preset";
+    float nameX = 66.f;        // where the chosen name starts, after the label
     static constexpr float kItem = 34.f;
     float listX() const { return alignRight ? x + w - listW : x; }
 
@@ -446,10 +448,10 @@ public:
 
     void draw(NanoVG& g) const {
         Surface::inset(g, x, y, w, h, h * 0.5f, T.well);
-        Surface::text(g, x + 18, y + h * 0.5f + 1, "Preset", 11, T.inkSoft, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+        Surface::text(g, x + 18, y + h * 0.5f + 1, label, 11, T.inkSoft, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
         const char* name = current >= 0 ? list[current].name : "Custom";
-        g.save(); g.scissor(x + 66, y, w - 66 - 30, h);
-        Surface::text(g, x + 68, y + h * 0.5f + 1, name, 14, T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+        g.save(); g.scissor(x + nameX, y, w - nameX - 30, h);
+        Surface::text(g, x + nameX + 2, y + h * 0.5f + 1, name, 14, T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
         g.restore();
         const float cx = x + w - 20, cy = y + h * 0.5f + (open ? -1.5f : 1.5f), d = open ? -1.f : 1.f;
         g.beginPath(); g.moveTo(cx - 5, cy - 2.5f * d); g.lineTo(cx, cy + 2.5f * d); g.lineTo(cx + 5, cy - 2.5f * d);
@@ -501,6 +503,137 @@ private:
         return i < (int)list.size() ? i : -1;
     }
 };
+
+// ---------------------------------------------------------------------------------------
+// Plugin logos. Each plugin gets an emblem built from the StreamingIdiot logo's language:
+// a slightly tilted gradient tile (the camera body) in the plugin's own colours, speed
+// streaks trailing off to the left, a little flash dot, and a white glyph with a soft
+// shadow (like the play button). Beside it, a heavy uppercase wordmark: the first word in
+// white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
+enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix };
+
+inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
+    g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
+    switch (gl) {
+    case kGlyphFixer: {   // four band bars, different heights (multiband)
+        static const float hgt[4] = { 0.50f, 0.86f, 0.64f, 1.0f };
+        const float bw = s * 0.15f, gap = s * 0.08f, x0 = cx - (4 * bw + 3 * gap) * 0.5f, base = cy + s * 0.42f;
+        for (int i = 0; i < 4; ++i) {
+            const float hh = s * 0.84f * hgt[i];
+            g.beginPath(); g.roundedRect(x0 + i * (bw + gap), base - hh, bw, hh, bw * 0.5f); g.fill();
+        }
+        break; }
+    case kGlyphRoom: {    // speaker cone with sound waves
+        g.beginPath(); g.circle(cx - s * 0.16f, cy, s * 0.30f); g.strokeWidth(s * 0.10f); g.stroke();
+        g.beginPath(); g.circle(cx - s * 0.16f, cy, s * 0.10f); g.fill();
+        for (int i = 0; i < 2; ++i) {
+            g.beginPath(); g.arc(cx - s * 0.16f, cy, s * (0.48f + 0.17f * i), -0.75f, 0.75f, NanoVG::CW);
+            g.strokeWidth(s * 0.08f); g.stroke();
+        }
+        break; }
+    case kGlyphVerb: {    // a source with reflections spreading out and fading
+        g.beginPath(); g.circle(cx - s * 0.30f, cy, s * 0.11f); g.fill();
+        for (int i = 0; i < 3; ++i) {
+            g.beginPath(); g.arc(cx - s * 0.30f, cy, s * (0.26f + 0.19f * i), -0.95f, 0.95f, NanoVG::CW);
+            g.strokeColor(withAlpha(c, 1.f - 0.25f * i)); g.strokeWidth(s * 0.085f); g.stroke();
+        }
+        break; }
+    case kGlyphVoice: {   // microphone
+        const float w = s * 0.30f, h = s * 0.50f;
+        g.beginPath(); g.roundedRect(cx - w * 0.5f, cy - s * 0.46f, w, h, w * 0.5f); g.fill();
+        g.beginPath(); g.arc(cx, cy - s * 0.10f, s * 0.27f, 0.f, 3.14159f, NanoVG::CW); g.strokeWidth(s * 0.08f); g.stroke();
+        g.beginPath(); g.moveTo(cx, cy + s * 0.17f); g.lineTo(cx, cy + s * 0.36f); g.stroke();
+        g.beginPath(); g.moveTo(cx - s * 0.17f, cy + s * 0.40f); g.lineTo(cx + s * 0.17f, cy + s * 0.40f); g.stroke();
+        break; }
+    case kGlyphEcho: {    // the play button, echoing away
+        static const float sz[3] = { 1.f, 0.72f, 0.50f }, al[3] = { 1.f, 0.62f, 0.34f };
+        float x = cx - s * 0.40f;
+        for (int i = 0; i < 3; ++i) {
+            const float t = s * 0.46f * sz[i];
+            g.beginPath(); g.moveTo(x - t * 0.45f, cy - t * 0.55f); g.lineTo(x + t * 0.55f, cy); g.lineTo(x - t * 0.45f, cy + t * 0.55f); g.closePath();
+            g.fillColor(withAlpha(c, al[i])); g.fill();
+            x += t * 1.0f + s * 0.09f;
+        }
+        break; }
+    case kGlyphUpmix: {   // a play button in the middle, five speakers around it
+        const float t = s * 0.22f;
+        g.beginPath(); g.moveTo(cx - t * 0.45f, cy - t * 0.6f); g.lineTo(cx + t * 0.6f, cy); g.lineTo(cx - t * 0.45f, cy + t * 0.6f); g.closePath(); g.fill();
+        static const float ang[5] = { -30.f, 0.f, 30.f, 110.f, -110.f };
+        for (int i = 0; i < 5; ++i) {
+            const float a = ang[i] * 0.0174533f;
+            g.beginPath(); g.circle(cx + std::sin(a) * s * 0.44f, cy - std::cos(a) * s * 0.40f, s * 0.085f); g.fill();
+        }
+        break; }
+    }
+}
+
+// x = left edge (streaks start here), cy = vertical centre, h = emblem height. Returns total width.
+inline float pluginLogo(NanoVG& g, float x, float cy, const char* first, const char* second, Glyph gl, float h = 44.f, bool joined = false) {
+    const float tw = h * 1.16f, th = h, tx = x + h * 0.42f, ty = cy - th * 0.5f, r = h * 0.26f;
+    // speed streaks (rounded strokes and a dot) trailing off the tile's left edge
+    struct Streak { float dy, len, w, a; };
+    static const Streak st[4] = { { -0.30f, 0.62f, 0.10f, 0.95f }, { -0.06f, 0.88f, 0.12f, 1.f }, { 0.18f, 0.70f, 0.10f, 0.9f }, { 0.38f, 0.44f, 0.08f, 0.7f } };
+    for (const Streak& k : st) {
+        const float yy = cy + k.dy * h, x1 = tx + tw * 0.25f, x0 = x1 - k.len * h;
+        g.beginPath(); g.moveTo(x0, yy); g.lineTo(x1, yy);
+        g.strokePaint(g.linearGradient(x0, yy, x1, yy, withAlpha(T.accent, 0.f), withAlpha(T.accent, k.a)));
+        g.strokeWidth(k.w * h); g.lineCap(NanoVG::ROUND); g.stroke();
+    }
+    g.beginPath(); g.circle(x + h * 0.10f, cy + h * 0.38f, h * 0.05f); g.fillColor(withAlpha(T.accent, 0.8f)); g.fill();
+
+    // the tile, tilted a touch like the camera body
+    g.save();
+    g.translate(tx + tw * 0.5f, cy); g.rotate(-0.06f); g.translate(-(tx + tw * 0.5f), -cy);
+    softShadow(g, tx, ty, tw, th, r, 10.f, 5.f, 0.55f);
+    g.beginPath(); g.roundedRect(tx, ty, tw, th, r);
+    g.fillPaint(g.linearGradient(tx, ty, tx + tw, ty + th * 0.4f, T.accent, T.accent2)); g.fill();
+    // gloss and bevel
+    g.beginPath(); g.roundedRect(tx + 2, ty + 2, tw - 4, th * 0.48f, r * 0.8f);
+    g.fillPaint(g.linearGradient(tx, ty, tx, ty + th * 0.5f, Color(255, 255, 255, 0.34f), Color(255, 255, 255, 0.02f))); g.fill();
+    g.beginPath(); g.roundedRect(tx + 0.5f, ty + 0.5f, tw - 1, th - 1, r);
+    g.strokePaint(g.linearGradient(tx, ty, tx, ty + th, Color(255, 255, 255, 0.5f), Color(0, 0, 0, 0.35f))); g.strokeWidth(1.f); g.stroke();
+    // flash dot (top left), like the camera's
+    g.beginPath(); g.circle(tx + th * 0.22f, ty + th * 0.21f, th * 0.075f); g.fillColor(withAlpha(lighter(T.accent, 0.45f), 0.95f)); g.fill();
+    // glyph with a soft shadow
+    const float gx = tx + tw * 0.55f, gy = cy + 1.f, gs = th * 0.62f;
+    drawGlyph(g, gl, gx + 1.5f, gy + 2.f, gs, Color(0, 0, 0, 0.28f));
+    drawGlyph(g, gl, gx, gy, gs, Color(255, 255, 255));
+    g.restore();
+
+    // wordmark: heavy caps, first word white, second word in the gradient
+    const float fs = h * 0.50f, wx = tx + tw + h * 0.30f, wy = cy - h * 0.10f;
+    g.fontFace(kFontBold); g.fontSize(fs); g.textLetterSpacing(fs * 0.06f); g.textAlign(NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+    DGL_NAMESPACE::Rectangle<float> b1, b2;
+    g.textBounds(0, 0, first, nullptr, b1);
+    const float w1 = b1.getWidth(), gap = second[0] && !joined ? fs * 0.32f : (joined ? fs * 0.02f : 0.f);
+    float w2 = 0.f;
+    if (second[0]) { g.textBounds(0, 0, second, nullptr, b2); w2 = b2.getWidth(); }
+    // shadow
+    g.fillColor(Color(0, 0, 0, 0.40f));
+    g.text(wx + 1.f, wy + 2.f, first, nullptr);
+    if (second[0]) g.text(wx + w1 + gap + 1.f, wy + 2.f, second, nullptr);
+    // first word: white, drawn twice for weight
+    g.fillColor(T.ink);
+    g.text(wx, wy, first, nullptr); g.text(wx + 0.6f, wy, first, nullptr);
+    // second word: vertical slices stepping from accent to accent2 (NanoVG text takes one colour)
+    if (second[0]) {
+        const float sx = wx + w1 + gap;
+        const int N = 28;
+        for (int i = 0; i < N; ++i) {
+            const float x0 = sx + w2 * i / N - 0.5f, ww = w2 / N + 1.0f;
+            g.save(); g.intersectScissor(x0, wy - fs, ww, fs * 2.f);
+            g.fillColor(Color(T.accent, T.accent2, (i + 0.5f) / N));
+            g.text(sx, wy, second, nullptr); g.text(sx + 0.6f, wy, second, nullptr);
+            g.restore();
+        }
+    }
+    // byline
+    g.fontFace(kFontBold); g.fontSize(h * 0.20f); g.textLetterSpacing(h * 0.055f);
+    g.fillColor(withAlpha(T.inkSoft, 0.85f));
+    g.text(wx + 1.f, cy + h * 0.30f, "BY STREAMING IDIOT", nullptr);
+    g.textLetterSpacing(0.f);
+    return (wx + std::max(w1 + gap + w2, h * 2.6f)) - x;
+}
 
 // The StreamingIdiot logo (icon with the name beside it), drawn from the embedded PNG.
 // One per UI: the image belongs to that window's drawing context.

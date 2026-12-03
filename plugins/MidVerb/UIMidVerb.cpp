@@ -80,8 +80,7 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         background(*this, W, H);
-        logo.draw(*this, 28, 40, 30);
-        titleBadge(*this, 168, 40, "Mid Verb");
+        pluginLogo(*this, 16, 40, "MID", "VERB", kGlyphVerb);
         drawBand();
         surf.draw(*this);
         menu.draw(*this);
@@ -151,7 +150,6 @@ protected:
 
 private:
     Surface surf;
-    Logo logo;
     float vals[kMidVerbParamCount] = {};
     float wet = -60.f;
     PresetMenu menu;

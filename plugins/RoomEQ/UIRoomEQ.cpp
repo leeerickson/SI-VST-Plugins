@@ -214,8 +214,7 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         background(*this, W, H);
-        logo.draw(*this, 28, 40, 30);
-        titleBadge(*this, 168, 40, "Room EQ");
+        pluginLogo(*this, 16, 40, "ROOM", "EQ", kGlyphRoom);
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
         if (surf.page == 1) drawSimple(); else drawDetailed();
@@ -303,7 +302,6 @@ private:
     }
 
     Surface surf;
-    Logo logo;
     float vals[kRoomParamCount] = {};
     PresetMenu menu;
     float defs[kRoomParamCount] = {};

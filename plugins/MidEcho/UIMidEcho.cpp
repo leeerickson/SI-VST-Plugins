@@ -100,8 +100,7 @@ protected:
     void onNanoDisplay() override
     {
         background(*this, kW, kH);
-        logo.draw(*this, 28, 40, 30);
-        titleBadge(*this, 168, 40, "Mid Echo");
+        pluginLogo(*this, 16, 40, "MID", "ECHO", kGlyphEcho);
         drawBand();
         drawMap();
         surf.draw(*this);
@@ -169,7 +168,6 @@ protected:
 
 private:
     Surface surf;
-    Logo logo;
     float vals[kMidEchoParamCount] = {};
     float echo = -60.f, duck = 0.f, bpm = 120.f;
     PresetMenu menu;

@@ -7,7 +7,14 @@ include dpf/Makefile.base.mk
 
 all: dgl plugins
 
-dgl:
+# Apply our small DPF patches once (safe to run again)
+patch-dpf:
+	@for p in patches/*.patch; do \
+	  if git -C dpf apply --reverse --check ../$$p 2>/dev/null; then :; \
+	  else git -C dpf apply ../$$p && echo "applied $$p"; fi; \
+	done
+
+dgl: patch-dpf
 	$(MAKE) -C dpf/dgl opengl
 
 plugins: dgl
@@ -16,6 +23,7 @@ plugins: dgl
 	$(MAKE) all -C plugins/MidVerb
 	$(MAKE) all -C plugins/VoiceStudio
 	$(MAKE) all -C plugins/MidEcho
+	$(MAKE) all -C plugins/Upmixer
 
 RNNOISE_SRC = denoise rnn rnn_data pitch kiss_fft celt_lpc
 
@@ -24,6 +32,7 @@ test:
 	$(CXX) -O2 -std=c++17 -o bin-test-roomeq test/test_roomeq.cpp && ./bin-test-roomeq
 	$(CXX) -O2 -std=c++17 -o bin-test-midverb test/test_midverb.cpp && ./bin-test-midverb
 	$(CXX) -O2 -std=c++17 -o bin-test-midecho test/test_midecho.cpp && ./bin-test-midecho
+	$(CXX) -O2 -std=c++17 -o bin-test-upmix test/test_upmix.cpp && ./bin-test-upmix
 	mkdir -p build-test && for f in $(RNNOISE_SRC); do $(CC) -O2 -w -Ithirdparty/rnnoise/include -c thirdparty/rnnoise/src/$$f.c -o build-test/$$f.o || exit 1; done
 	$(CXX) -O2 -std=c++17 -Ithirdparty/rnnoise/include -o bin-test-voicestudio test/test_voicestudio.cpp build-test/*.o -lm && ./bin-test-voicestudio
 
@@ -34,6 +43,7 @@ clean:
 	$(MAKE) clean -C plugins/MidVerb
 	$(MAKE) clean -C plugins/VoiceStudio
 	$(MAKE) clean -C plugins/MidEcho
+	$(MAKE) clean -C plugins/Upmixer
 	rm -rf bin build build-test bin-test-*
 
-.PHONY: dgl plugins test
+.PHONY: dgl plugins test patch-dpf

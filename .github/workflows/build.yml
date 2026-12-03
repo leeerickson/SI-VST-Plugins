@@ -28,8 +28,8 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          cp -r bin/si_audiofixer.vst3 bin/si_roomeq.vst3 bin/si_midverb.vst3 bin/si_voicestudio.vst3 bin/si_midecho.vst3 dist/
-          cp bin/si_audiofixer.clap bin/si_roomeq.clap bin/si_midverb.clap bin/si_voicestudio.clap bin/si_midecho.clap dist/ || true
+          cp -r bin/si_audiofixer.vst3 bin/si_roomeq.vst3 bin/si_midverb.vst3 bin/si_voicestudio.vst3 bin/si_midecho.vst3 bin/si_upmixer.vst3 dist/
+          cp bin/si_audiofixer.clap bin/si_roomeq.clap bin/si_midverb.clap bin/si_voicestudio.clap bin/si_midecho.clap bin/si_upmixer.clap dist/ || true
           cp README.md dist/
 
       - uses: actions/upload-artifact@v4
