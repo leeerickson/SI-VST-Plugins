@@ -85,7 +85,7 @@ inline void loadFonts(NanoVG& g) {
     if (g.findFont(kFontBold) < 0) g.createFontFromMemory(kFontBold, kFontSemiBold, (unsigned)kFontSemiBoldSize, false);
 }
 
-struct Desc { float min, max, def; bool log, toggle; const char* unit; };
+struct Desc { float min, max, def; bool log, toggle; const char* unit; const char* const* names; int nameCount; };
 
 enum Kind { kKnob, kToggle, kButton, kVSlider };
 
@@ -123,16 +123,23 @@ static int gEnumCount = 0;
 inline std::string formatValue(const Desc& d, float v) {
     char buf[32];
     const std::string u = d.unit ? d.unit : "";
+    if (d.names && d.nameCount > 0) {
+        const int i = (int)std::lround(v);
+        return d.names[i < 0 ? 0 : (i >= d.nameCount ? d.nameCount - 1 : i)];
+    }
     if (u == "enum" && gEnumNames) {
         const int i = (int)std::lround(v);
         return gEnumNames[i < 0 ? 0 : (i >= gEnumCount ? gEnumCount - 1 : i)];
     }
-    if (u == "Hz")       { if (v >= 1000.f) std::snprintf(buf, sizeof buf, "%.1f kHz", v / 1000.f); else std::snprintf(buf, sizeof buf, "%.0f Hz", v); }
+    if (u == "Hz")       { if (v >= 1000.f) std::snprintf(buf, sizeof buf, "%.1f kHz", v / 1000.f); else if (v < 10.f) std::snprintf(buf, sizeof buf, "%.2f Hz", v); else std::snprintf(buf, sizeof buf, "%.0f Hz", v); }
     else if (u == "ms")  { if (v < 10.f) std::snprintf(buf, sizeof buf, "%.1f ms", v); else std::snprintf(buf, sizeof buf, "%.0f ms", v); }
     else if (u == "dB")  std::snprintf(buf, sizeof buf, "%+.1f dB", v);
     else if (u == "dB-") std::snprintf(buf, sizeof buf, "-%.1f dB", v);
     else if (u == ":1")  std::snprintf(buf, sizeof buf, "%.1f : 1", v);
     else if (u == "%")   std::snprintf(buf, sizeof buf, "%.0f%%", v);
+    else if (u == "deg") std::snprintf(buf, sizeof buf, "%.0f\xC2\xB0", v);
+    else if (u == "x")   std::snprintf(buf, sizeof buf, "%.2f", v);
+    else if (u == "int") std::snprintf(buf, sizeof buf, "%.0f", v);
     else if (u == "s")   std::snprintf(buf, sizeof buf, "%.0f s", v);
     else if (u == "sec") std::snprintf(buf, sizeof buf, v < 10.f ? "%.1f s" : "%.0f s", v);
     else if (u == "tilt"){ if (std::fabs(v) < 0.5f) std::snprintf(buf, sizeof buf, "Neutral"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "Darker" : "Brighter", std::fabs(v)); }
@@ -809,7 +816,8 @@ private:
 // streaks trailing off to the left, a little flash dot, and a white glyph with a soft
 // shadow (like the play button). Beside it, a heavy uppercase wordmark: the first word in
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
-enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix };
+enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
+             kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -853,6 +861,59 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             g.fillColor(withAlpha(c, al[i])); g.fill();
             x += t * 1.0f + s * 0.09f;
         }
+        break; }
+    case kGlyphChorus: {  // three voices, slightly out of step
+        for (int v = 0; v < 3; ++v) {
+            g.beginPath();
+            for (int k = 0; k <= 24; ++k) {
+                const float t = k / 24.f, xx = cx - s * 0.44f + t * s * 0.88f;
+                const float yy = cy + (v - 1) * s * 0.22f + std::sin(t * 6.2831853f * 1.25f + v * 0.9f) * s * 0.10f;
+                if (k == 0) g.moveTo(xx, yy); else g.lineTo(xx, yy);
+            }
+            g.strokeColor(withAlpha(c, 1.f - 0.25f * v)); g.strokeWidth(s * 0.075f); g.stroke();
+        }
+        break; }
+    case kGlyphFlanger: { // a comb: notches sweeping across
+        g.beginPath();
+        for (int k = 0; k <= 40; ++k) {
+            const float t = k / 40.f, xx = cx - s * 0.44f + t * s * 0.88f;
+            const float a = std::fabs(std::cos(t * 3.14159f * (2.f + 3.f * t)));
+            const float yy = cy + s * 0.30f - a * s * 0.60f;
+            if (k == 0) g.moveTo(xx, yy); else g.lineTo(xx, yy);
+        }
+        g.strokeWidth(s * 0.08f); g.stroke();
+        break; }
+    case kGlyphDelay: {   // taps getting quieter
+        static const float hh[4] = { 0.86f, 0.62f, 0.42f, 0.26f };
+        const float bw = s * 0.13f, gap = s * 0.10f, x0 = cx - (4 * bw + 3 * gap) * 0.5f;
+        for (int i = 0; i < 4; ++i) {
+            const float h = s * hh[i];
+            g.beginPath(); g.roundedRect(x0 + i * (bw + gap), cy - h * 0.5f, bw, h, bw * 0.5f);
+            g.fillColor(withAlpha(c, 1.f - 0.18f * i)); g.fill();
+        }
+        break; }
+    case kGlyphReverb: {  // ripples
+        g.beginPath(); g.circle(cx, cy, s * 0.10f); g.fill();
+        for (int i = 0; i < 3; ++i) {
+            g.beginPath(); g.circle(cx, cy, s * (0.22f + 0.13f * i));
+            g.strokeColor(withAlpha(c, 0.9f - 0.25f * i)); g.strokeWidth(s * 0.06f); g.stroke();
+        }
+        break; }
+    case kGlyphComp: {    // the transfer curve with its knee
+        g.beginPath(); g.moveTo(cx - s * 0.40f, cy - s * 0.42f); g.lineTo(cx - s * 0.40f, cy + s * 0.40f); g.lineTo(cx + s * 0.42f, cy + s * 0.40f);
+        g.strokeColor(withAlpha(c, 0.55f)); g.strokeWidth(s * 0.06f); g.stroke();
+        g.beginPath(); g.moveTo(cx - s * 0.36f, cy + s * 0.34f); g.lineTo(cx - s * 0.02f, cy - s * 0.02f);
+        g.bezierTo(cx + s * 0.06f, cy - s * 0.10f, cx + s * 0.14f, cy - s * 0.13f, cx + s * 0.40f, cy - s * 0.22f);
+        g.strokeColor(c); g.strokeWidth(s * 0.09f); g.stroke();
+        break; }
+    case kGlyphEq: {      // a curve with two nodes
+        g.beginPath(); g.moveTo(cx - s * 0.44f, cy + s * 0.10f);
+        g.bezierTo(cx - s * 0.28f, cy + s * 0.10f, cx - s * 0.26f, cy - s * 0.34f, cx - s * 0.10f, cy - s * 0.30f);
+        g.bezierTo(cx + s * 0.04f, cy - s * 0.26f, cx + s * 0.08f, cy + s * 0.34f, cx + s * 0.24f, cy + s * 0.26f);
+        g.bezierTo(cx + s * 0.34f, cy + s * 0.22f, cx + s * 0.38f, cy - s * 0.02f, cx + s * 0.44f, cy - s * 0.04f);
+        g.strokeWidth(s * 0.08f); g.stroke();
+        g.beginPath(); g.circle(cx - s * 0.12f, cy - s * 0.30f, s * 0.09f); g.fill();
+        g.beginPath(); g.circle(cx + s * 0.22f, cy + s * 0.26f, s * 0.09f); g.fill();
         break; }
     case kGlyphUpmix: {   // a play button in the middle, five speakers around it
         const float t = s * 0.22f;

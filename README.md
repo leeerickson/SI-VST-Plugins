@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Six audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Twelve audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Audio Fixer
 
@@ -132,6 +132,34 @@ Turns a stereo file into 5.1 surround inside a room or outdoor space. Put it on 
 
 Upmixer runs 1024 samples (about 21 ms at 48 kHz) behind and reports this latency to the DAW. Channel order is the standard L, R, C, LFE, Ls, Rs. The build applies a one-line patch to DPF (`patches/`) so a six-channel plugin is announced to the host as 5.1 rather than 6.0.
 
+## The SI studio effects
+
+Six everyday effects with the same look, each with a live glass screen and a preset list built on real-world settings. In your DAW they appear as **SI Chorus**, **SI Flanger**, **SI Delay**, **SI Reverb**, **SI Compressor** and **SI EQ**.
+
+### SI Chorus
+Up to four voices, each a short delay (4–30 ms) swept by its own LFO and spread across the stereo field. **Mix, Rate, Depth, Voices, Delay, Width, Feedback, Tone.** The screen draws every voice's sweep over one LFO cycle with a live playhead.
+Presets: Classic Ensemble, Poly Synth I (0.5 Hz) and II (0.83 Hz) (the two speeds of the classic 80s synth chorus), Shimmer, Vocal Doubler, 12-String Guitar, Lush Pad, Rotary Slow (0.8 Hz, like a slow rotating speaker), Bass Chorus, Subtle Width.
+
+### SI Flanger
+A swept delay (0.1–10 ms, exponential sweep) mixed with the dry signal, with positive or negative feedback, stereo phase offset and a **Through-zero** mode that also delays the dry path so the sweep passes through it, like two tape machines. The screen draws the comb filter it is making right now, with faint curves at each end of the sweep.
+Presets: Jet Plane, Tape Flange (Through-Zero), Slow Swirl, Metallic Comb, Hollow (Negative), Fast Wobble, Drum Bus Sweep, Stereo Spin, Subtle Motion.
+
+### SI Delay
+Full-range stereo delay, tempo-synced (1/32 to 1 bar, dotted and triplet) or free (1 ms to 2.5 s). Modes: **Stereo** (with a right-side **R Offset** of ±50%), **Ping-Pong** and **Mono**. Low and high cut inside the feedback loop, **Drive** for tape-style saturation, **Duck** to keep echoes out of the way while you talk or play. The screen shows each repeat at its real time, left above the line and right below.
+Presets: Slapback (120 ms), Doubler (30 ms), Dotted Eighth (3/16), Quarter Note Echo, Ping-Pong Eighths, Triplet Bounce, Tape Echo (300 ms), Vocal Throw, Wide Stereo, Long Ambient.
+
+### SI Reverb
+Algorithmic reverb: early reflections, a four-stage diffuser and a modulated eight-line feedback delay network. **Decay** is set as RT60, the time for the tail to fall 60 dB, which is how acousticians describe real rooms. Also **Pre-delay, Size, Damping** (how fast the highs die), **Low Cut, Early** (reflections vs tail), **Diffusion, Width, Modulation** and **Freeze**. The screen draws the decay as level against time, with the reflections as spikes, the -60 dB point marked, and a second line for the highs.
+Presets use typical RT60 values for each kind of space: Vocal Booth (0.3 s), Small Room (0.5 s), Studio Live Room (0.8 s), Drum Ambience (0.4 s), Vocal Plate (1.2 s), Classic Plate (1.8 s), Opera House (1.4 s), Concert Hall (2.0 s), Arena (3.5 s), Cathedral (6 s), Infinite Freeze Pad.
+
+### SI Compressor
+Soft-knee feed-forward compressor with peak or **RMS** detection, a sidechain high-pass (**SC Filter**) so the kick doesn't pump the mix, **Auto makeup** and a **Mix** knob for parallel compression. The screen shows the transfer curve with a dot riding it at the current level, the gain reduction over the last few seconds, and input/output meters.
+Presets: Vocal Leveler (3:1), Broadcast Voice (4:1), Podcast Smooth (2.5:1, RMS), Opto-Style (slow), FET-Style (fast), Mix Bus Glue (2:1, 30 ms attack), Drum Smash (parallel), Bass Control, Mastering Gentle (1.5:1), No Pumping (SC 150 Hz), Peak Limiter (20:1). The "-style" presets use the attack and release ranges typical of those classic designs.
+
+### SI EQ
+High-pass and low-pass (12, 24 or 48 dB/octave Butterworth), low and high shelves, and three bells with Q from 0.1 to 18. Drag a handle on the curve for frequency and gain, scroll over a bell for its width, double-click to reset; the knobs below mirror every band.
+Presets: Telephone (300 Hz–3.4 kHz, the standard phone band), AM Radio (200 Hz–5 kHz), Broadcast Voice, Podcast Clarity, Vocal Presence, De-Mud, Add Air, Loudness Contour (equal-loudness boost for quiet listening), Smile Curve, Kick Punch, Hum Notch 60 Hz (North America) and 50 Hz (Europe/Asia) with harmonics, Rumble Filter (30 Hz).
+
 ## Building
 
 ```bash
@@ -142,7 +170,7 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
 
 Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
 
