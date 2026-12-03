@@ -38,6 +38,33 @@ struct Theme {
 };
 static Theme T;   // one per plugin UI; set T.accent / T.accent2 in the UI constructor
 
+inline Color withAlpha(Color c, float a) { c.alpha = a; return c; }
+inline Color lighter(const Color& c, float t) { return Color(c, Color(255, 255, 255), t); }
+inline Color darker(const Color& c, float t)  { return Color(c, Color(0, 0, 0), t); }
+
+// soft blurred shadow under a rounded rectangle
+inline void softShadow(NanoVG& g, float x, float y, float w, float h, float r, float blur, float dy, float alpha) {
+    g.beginPath(); g.rect(x - blur * 2, y - blur * 2 + dy, w + blur * 4, h + blur * 4);
+    g.fillPaint(g.boxGradient(x, y + dy, w, h, r, blur, Color(0, 0, 0, alpha), Color(0, 0, 0, 0.f)));
+    g.fill();
+}
+
+// Background wash: diagonal indigo gradient, lit by the plugin's own colour from the top right
+// and a fainter glow of its second colour from the bottom left.
+inline void background(NanoVG& g, float W, float H) {
+    g.beginPath(); g.rect(0, 0, W, H);
+    g.fillPaint(g.linearGradient(0, 0, W * 0.6f, H, lighter(T.plate, 0.04f), darker(T.plate, 0.30f))); g.fill();
+    const float R = std::max(W, H);
+    g.beginPath(); g.rect(0, 0, W, H);
+    g.fillPaint(g.radialGradient(W * 0.95f, -H * 0.10f, 0.f, R * 0.70f,
+                                 withAlpha(T.accent, 0.34f),
+                                 withAlpha(T.accent, 0.f))); g.fill();
+    g.beginPath(); g.rect(0, 0, W, H);
+    g.fillPaint(g.radialGradient(W * 0.02f, H * 1.08f, 0.f, R * 0.6f,
+                                 withAlpha(T.accent2, 0.20f),
+                                 withAlpha(T.accent2, 0.f))); g.fill();
+}
+
 // readable text colour on top of a filled colour
 inline Color textOn(const Color& c) {
     const float lum = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue;
@@ -206,14 +233,40 @@ public:
                      int align = NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE) {
         g.fontFace(bold ? kFontBold : kFontBody); g.fontSize(size); g.fillColor(col); g.textAlign(align); g.text(x, y, s, nullptr);
     }
+    // Raised panel: soft drop shadow, top-lit body, light top edge, darker bottom edge.
     static void well(NanoVG& g, float x, float y, float w, float h, float r = 14.f, Color c = T.well) {
-        g.beginPath(); g.roundedRect(x, y, w, h, r); g.fillColor(c); g.fill();
+        softShadow(g, x, y, w, h, r, 16.f, 8.f, 0.45f);
+        g.beginPath(); g.roundedRect(x, y, w, h, r);
+        g.fillPaint(g.linearGradient(x, y, x, y + h, lighter(c, 0.07f), darker(c, 0.10f))); g.fill();
+        // bevel: light along the top, dark along the bottom
+        g.beginPath(); g.roundedRect(x + 0.5f, y + 0.5f, w - 1, h - 1, r);
+        g.strokePaint(g.linearGradient(x, y, x, y + h, Color(255, 255, 255, 0.16f), Color(0, 0, 0, 0.30f)));
+        g.strokeWidth(1.f); g.stroke();
+    }
+    // Inset (carved) area: for tracks and pickers
+    static void inset(NanoVG& g, float x, float y, float w, float h, float r, Color c = T.wellDeep) {
+        g.beginPath(); g.roundedRect(x, y, w, h, r); g.fillColor(darker(c, 0.18f)); g.fill();
+        g.beginPath(); g.roundedRect(x, y, w, h, r);
+        g.fillPaint(g.boxGradient(x, y + 2, w, h, r, 4.f, Color(0, 0, 0, 0.f), Color(0, 0, 0, 0.35f))); g.fill();
+        g.beginPath(); g.roundedRect(x + 0.5f, y + 0.5f, w - 1, h - 1, r);
+        g.strokePaint(g.linearGradient(x, y, x, y + h, Color(0, 0, 0, 0.30f), Color(255, 255, 255, 0.10f)));
+        g.strokeWidth(1.f); g.stroke();
+    }
+    // Raised pill (selected segment, button face)
+    static void raised(NanoVG& g, float x, float y, float w, float h, float r, Color c, bool hot = false) {
+        softShadow(g, x, y, w, h, r, 6.f, 3.f, 0.45f);
+        const Color base = hot ? lighter(c, 0.08f) : c;
+        g.beginPath(); g.roundedRect(x, y, w, h, r);
+        g.fillPaint(g.linearGradient(x, y, x, y + h, lighter(base, 0.16f), darker(base, 0.12f))); g.fill();
+        g.beginPath(); g.roundedRect(x + 0.5f, y + 0.5f, w - 1, h - 1, r);
+        g.strokePaint(g.linearGradient(x, y, x, y + h, Color(255, 255, 255, 0.35f), Color(0, 0, 0, 0.25f)));
+        g.strokeWidth(1.f); g.stroke();
     }
     // Segmented two-way switch; returns geometry so the UI can hit-test it.
     static void segmented(NanoVG& g, float x, float y, float w, float h, const char* a, const char* b, int sel) {
-        g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillColor(T.well); g.fill();
+        inset(g, x, y, w, h, h * 0.5f, T.well);
         const float hw = w * 0.5f;
-        g.beginPath(); g.roundedRect(x + 2 + (sel ? hw : 0), y + 2, hw - 4, h - 4, (h - 4) * 0.5f); g.fillColor(T.accent); g.fill();
+        raised(g, x + 3 + (sel ? hw : 0), y + 3, hw - 6, h - 6, (h - 6) * 0.5f, T.accent);
         text(g, x + hw * 0.5f, y + h * 0.5f + 1, a, 13, sel ? T.inkSoft : textOn(T.accent), true);
         text(g, x + hw * 1.5f, y + h * 0.5f + 1, b, 13, sel ? textOn(T.accent) : T.inkSoft, true);
     }
@@ -237,18 +290,44 @@ private:
         const float ra = c.w + (big ? 10.f : 7.f);           // arc radius
         const float sw = big ? 4.f : 3.f;
 
+        // carved groove the value arc runs in: dark channel with a light lower lip
+        g.beginPath(); g.arc(c.x, c.y + 1, ra, a0, a1, NanoVG::CW);
+        g.strokeColor(Color(255, 255, 255, 0.08f)); g.strokeWidth(sw + 2.f); g.lineCap(NanoVG::ROUND); g.stroke();
         g.beginPath(); g.arc(c.x, c.y, ra, a0, a1, NanoVG::CW);
-        g.strokeColor(T.tickOff); g.strokeWidth(sw); g.lineCap(NanoVG::ROUND); g.stroke();
+        g.strokeColor(Color(0, 0, 0, 0.30f)); g.strokeWidth(sw + 2.f); g.lineCap(NanoVG::ROUND); g.stroke();
         const float an = a0 + (a1 - a0) * n, az = a0 + (a1 - a0) * zn;
         if (std::fabs(an - az) > 0.01f) {
             g.beginPath(); g.arc(c.x, c.y, ra, std::fmin(an, az), std::fmax(an, az), NanoVG::CW);
             g.strokeColor(c.color); g.strokeWidth(sw); g.lineCap(NanoVG::ROUND); g.stroke();
+            // a little light on the lit arc
+            g.beginPath(); g.arc(c.x, c.y - 0.6f, ra, std::fmin(an, az), std::fmax(an, az), NanoVG::CW);
+            g.strokeColor(Color(255, 255, 255, 0.25f)); g.strokeWidth(1.f); g.stroke();
         }
-        g.beginPath(); g.circle(c.x, c.y, c.w); g.fillColor(hot ? Color(T.knob, T.ink, 0.06f) : T.knob); g.fill();
-        g.beginPath();
-        g.moveTo(c.x + std::cos(an) * c.w * 0.30f, c.y + std::sin(an) * c.w * 0.30f);
-        g.lineTo(c.x + std::cos(an) * c.w * 0.82f, c.y + std::sin(an) * c.w * 0.82f);
-        g.strokeColor(T.white); g.strokeWidth(big ? 3.5f : 2.5f); g.lineCap(NanoVG::ROUND); g.stroke();
+
+        // sculpted knob: shadow, domed body lit from the upper left, bevelled rim, cap
+        const float r = c.w;
+        g.beginPath(); g.circle(c.x, c.y, r + 8.f);
+        g.fillPaint(g.radialGradient(c.x + r * 0.06f, c.y + r * 0.16f, r * 0.90f, r * 1.18f, Color(0, 0, 0, 0.38f), Color(0, 0, 0, 0.f))); g.fill();
+        const Color body = hot ? lighter(T.knob, 0.06f) : T.knob;
+        g.beginPath(); g.circle(c.x, c.y, r);
+        g.fillPaint(g.radialGradient(c.x - r * 0.35f, c.y - r * 0.45f, r * 0.10f, r * 1.25f, lighter(body, 0.26f), darker(body, 0.30f))); g.fill();
+        g.beginPath(); g.circle(c.x, c.y, r - 0.75f);
+        g.strokePaint(g.linearGradient(c.x, c.y - r, c.x, c.y + r, Color(255, 255, 255, 0.38f), Color(0, 0, 0, 0.45f)));
+        g.strokeWidth(1.5f); g.stroke();
+        const float rc = r * 0.68f;   // cap: slightly recessed centre
+        g.beginPath(); g.circle(c.x, c.y, rc);
+        g.fillPaint(g.linearGradient(c.x, c.y - rc, c.x, c.y + rc, darker(body, 0.10f), lighter(body, 0.10f))); g.fill();
+        g.beginPath(); g.circle(c.x, c.y, rc);
+        g.strokePaint(g.linearGradient(c.x, c.y - rc, c.x, c.y + rc, Color(0, 0, 0, 0.30f), Color(255, 255, 255, 0.18f)));
+        g.strokeWidth(1.f); g.stroke();
+        // pointer with a hairline shadow
+        for (int pass = 0; pass < 2; ++pass) {
+            const float off = pass == 0 ? 1.2f : 0.f;
+            g.beginPath();
+            g.moveTo(c.x + std::cos(an) * r * 0.30f, c.y + std::sin(an) * r * 0.30f + off);
+            g.lineTo(c.x + std::cos(an) * r * 0.84f, c.y + std::sin(an) * r * 0.84f + off);
+            g.strokeColor(pass == 0 ? Color(0, 0, 0, 0.45f) : T.white); g.strokeWidth(big ? 3.5f : 2.5f); g.lineCap(NanoVG::ROUND); g.stroke();
+        }
 
         if (big) {
             if (hot) text(g, c.x, c.y + 1, formatValue(c.d, c.value).c_str(), 14, T.white, true);
@@ -269,23 +348,27 @@ private:
         const bool on = c.value > 0.5f;
         // switch track + thumb, label to the right
         const float tw = 38.f, th = 22.f, ty = c.y + (c.h - th) * 0.5f;
-        g.beginPath(); g.roundedRect(c.x, ty, tw, th, th * 0.5f); g.fillColor(on ? c.color : T.wellDeep); g.fill();
-        g.beginPath(); g.circle(on ? c.x + tw - th * 0.5f : c.x + th * 0.5f, ty + th * 0.5f, th * 0.5f - 3); g.fillColor(T.white); g.fill();
+        inset(g, c.x, ty, tw, th, th * 0.5f, on ? c.color : T.wellDeep);
+        if (on) { g.beginPath(); g.roundedRect(c.x + 1, ty + 1, tw - 2, th - 2, th * 0.5f - 1); g.fillColor(withAlpha(c.color, 0.65f)); g.fill(); }
+        const float tx = on ? c.x + tw - th * 0.5f : c.x + th * 0.5f, tyc = ty + th * 0.5f, tr = th * 0.5f - 3;
+        g.beginPath(); g.circle(tx, tyc + 2, tr + 2); g.fillPaint(g.radialGradient(tx, tyc + 2, tr * 0.6f, tr + 3, Color(0, 0, 0, 0.45f), Color(0, 0, 0, 0.f))); g.fill();
+        g.beginPath(); g.circle(tx, tyc, tr); g.fillPaint(g.linearGradient(tx, tyc - tr, tx, tyc + tr, Color(255, 255, 255), Color(206, 202, 230))); g.fill();
         text(g, c.x + tw + 10, c.y + c.h * 0.5f + 1, c.label.c_str(), 14, hot ? T.ink : T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
     }
     static void drawButton(NanoVG& g, const Control& c, bool hot) {
-        g.beginPath(); g.roundedRect(c.x, c.y, c.w, c.h, c.h * 0.5f);
-        g.fillColor(hot ? Color(c.color, T.white, 0.12f) : c.color); g.fill();
-        text(g, c.x + c.w * 0.5f, c.y + c.h * 0.5f + 1, c.label.c_str(), c.h > 34 ? 17 : 14, textOn(c.color), true);
+        raised(g, c.x, c.y, c.w, c.h, c.h * 0.5f, c.color, hot);
+        const Color tc = textOn(c.color);
+        if (tc.red > 0.5f) text(g, c.x + c.w * 0.5f, c.y + c.h * 0.5f + 2, c.label.c_str(), c.h > 34 ? 17 : 14, Color(0, 0, 0, 0.30f), true);
+        text(g, c.x + c.w * 0.5f, c.y + c.h * 0.5f + 1, c.label.c_str(), c.h > 34 ? 17 : 14, tc, true);
     }
     static void drawVSlider(NanoVG& g, const Control& c, bool hot) {
         const float n = toNorm(c.d, c.value);
         const float cx = c.x + c.w * 0.5f;
-        g.beginPath(); g.roundedRect(cx - 2, c.y, 4, c.h, 2); g.fillColor(T.tickOff); g.fill();
+        inset(g, cx - 3, c.y, 6, c.h, 3, T.well);
         const float zy = c.y + c.h * (1.f - toNorm(c.d, 0.f));
         const float vy = c.y + c.h * (1.f - n);
         g.beginPath(); g.roundedRect(cx - 2, std::fmin(zy, vy), 4, std::fmax(1.f, std::fabs(zy - vy)), 2); g.fillColor(c.color); g.fill();
-        g.beginPath(); g.roundedRect(c.x, vy - 5, c.w, 10, 5); g.fillColor(hot ? c.color : T.ink); g.fill();
+        raised(g, c.x, vy - 5, c.w, 10, 5, hot ? c.color : Color(214, 210, 240), hot);
     }
 };
 
@@ -299,13 +382,20 @@ inline float titleBadge(NanoVG& g, float x, float cy, const char* name, float h 
     const float pad = h * 0.5f, w = r.getWidth() + pad * 2.f, y = cy - h * 0.5f, mid = x + w * 0.5f;
     // the plugin's signature gradient: accent -> mix -> accent2
     const Color orange = T.accent, purple = T.accent2, magenta(T.accent, T.accent2, 0.5f);
+    softShadow(g, x, y, w, h, h * 0.5f, 10.f, 5.f, 0.50f);
     g.scissor(x, y, mid - x + 1.5f, h);   // halves overlap so no seam shows
     g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(x, y, mid, y, orange, magenta)); g.fill();
     g.scissor(mid - 0.5f, y, x + w - mid + 0.5f, h);
     g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(mid, y, x + w, y, magenta, purple)); g.fill();
     g.resetScissor();
+    // gloss on the upper half, bevel edge
+    g.beginPath(); g.roundedRect(x + 2, y + 2, w - 4, h * 0.46f, h * 0.23f);
+    g.fillPaint(g.linearGradient(x, y, x, y + h * 0.5f, Color(255, 255, 255, 0.30f), Color(255, 255, 255, 0.02f))); g.fill();
+    g.beginPath(); g.roundedRect(x + 0.5f, y + 0.5f, w - 1, h - 1, h * 0.5f);
+    g.strokePaint(g.linearGradient(x, y, x, y + h, Color(255, 255, 255, 0.45f), Color(0, 0, 0, 0.30f))); g.strokeWidth(1.f); g.stroke();
     g.fontFace(kFontBold); g.fontSize(h * 0.58f); g.textAlign(NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE);
     const Color tc = textOn(magenta);
+    g.fillColor(Color(0, 0, 0, 0.35f)); g.text(x + w * 0.5f, cy + 2.2f, name, nullptr);   // embossed: dark below
     g.fillColor(tc); g.text(x + w * 0.5f, cy + 1, name, nullptr);
     return w;
 }

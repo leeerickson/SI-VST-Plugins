@@ -129,7 +129,7 @@ protected:
     void onNanoDisplay() override
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
-        beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
+        background(*this, W, H);
         logo.draw(*this, 28, 40, 30);
         titleBadge(*this, 168, 40, "Audio Fixer");
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
@@ -202,9 +202,9 @@ private:
         return std::min(n - 1, (int)((x - sx) / (sw / n)));
     }
     void drawSegN(float sx, float sy, float sw, float sh, const char* const* labels, int n, int sel) {
-        beginPath(); roundedRect(sx, sy, sw, sh, sh * 0.5f); fillColor(T.wellDeep); fill();
+        Surface::inset(*this, sx, sy, sw, sh, sh * 0.5f, T.wellDeep);
         const float cw = sw / n;
-        beginPath(); roundedRect(sx + 2 + cw * sel, sy + 2, cw - 4, sh - 4, (sh - 4) * 0.5f); fillColor(T.accent); fill();
+        Surface::raised(*this, sx + 3 + cw * sel, sy + 3, cw - 6, sh - 6, (sh - 6) * 0.5f, T.accent);
         for (int i = 0; i < n; ++i)
             Surface::text(*this, sx + cw * (i + 0.5f), sy + sh * 0.5f + 1, labels[i], 12, i == sel ? textOn(T.accent) : T.inkSoft, true);
     }
@@ -301,11 +301,16 @@ private:
             // what compression took away: dashed outline above the shape
             if (pressed > 1.f) {
                 // the lid
+                softShadow(*this, cx - shapeW * 0.5f - 6, baseY - h - 5, shapeW + 12, 4, 2, 4.f, 2.f, 0.5f);
                 beginPath(); roundedRect(cx - shapeW * 0.5f - 6, baseY - h - 5, shapeW + 12, 4, 2);
-                fillColor(T.ink); fill();
+                fillPaint(linearGradient(0, baseY - h - 5, 0, baseY - h - 1, T.white, Color(196, 192, 224))); fill();
             }
+            // raised, top-lit band shape with a soft shadow
+            softShadow(*this, cx - shapeW * 0.5f, baseY - h, shapeW, h, r, 10.f, 5.f, 0.45f);
             beginPath(); roundedRect(cx - shapeW * 0.5f, baseY - h, shapeW, h, r);
-            fillColor(T.band[b]); fill();
+            fillPaint(linearGradient(cx - shapeW * 0.5f, 0, cx + shapeW * 0.5f, 0, lighter(T.band[b], 0.18f), darker(T.band[b], 0.18f))); fill();
+            beginPath(); roundedRect(cx - shapeW * 0.5f + 0.5f, baseY - h + 0.5f, shapeW - 1, h - 1, r);
+            strokePaint(linearGradient(0, baseY - h, 0, baseY, Color(255, 255, 255, 0.40f), Color(0, 0, 0, 0.25f))); strokeWidth(1.f); stroke();
 
             Surface::text(*this, cx, baseY + 17, names[b], 14, T.ink, true);
         }

@@ -58,7 +58,7 @@ protected:
     void onNanoDisplay() override
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
-        beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
+        background(*this, W, H);
         logo.draw(*this, 28, 40, 30);
         titleBadge(*this, 168, 40, "Mid Verb");
         drawBand();
@@ -219,8 +219,9 @@ private:
         for (int h = 0; h < 2; ++h) {
             float x, y; handlePos(h, x, y);
             const bool hot = h == dragHandle || h == hoverHandle;
-            beginPath(); circle(x, y + 2, hot ? 11.f : 9.f); fillColor(Color(0, 0, 0, 0.15f)); fill();
-            beginPath(); circle(x, y, hot ? 11.f : 9.f); fillColor(T.ink); fill();
+            const float hr = hot ? 11.f : 9.f;
+            beginPath(); circle(x, y + 3, hr + 6); fillPaint(radialGradient(x, y + 3, hr * 0.6f, hr + 6, Color(0, 0, 0, 0.55f), Color(0, 0, 0, 0.f))); fill();
+            beginPath(); circle(x, y, hr); fillPaint(radialGradient(x - hr * 0.35f, y - hr * 0.45f, 1.f, hr * 1.3f, T.white, Color(190, 186, 222))); fill();
             beginPath(); circle(x, y, 3.f); fillColor(T.plate); fill();
             const std::string lab = hz(h == 0 ? vals[mvLowCut] : vals[mvHighCut]);
             Surface::text(*this, x, y - 22, lab.c_str(), 12, T.ink, true);

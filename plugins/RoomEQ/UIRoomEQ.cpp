@@ -190,7 +190,7 @@ protected:
     void onNanoDisplay() override
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
-        beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
+        background(*this, W, H);
         logo.draw(*this, 28, 40, 30);
         titleBadge(*this, 168, 40, "Room EQ");
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
@@ -383,9 +383,7 @@ private:
     {
         const float px = pickerX(k);
         const Color fg = enabled ? T.ink : T.inkSoft;
-        beginPath(); roundedRect(px, kPickY, kPickW, kPickH, 8); fillColor(enabled ? T.wellDeep : Color(T.wellDeep, T.well, 0.6f)); fill();
-        beginPath(); roundedRect(px + 0.5f, kPickY + 0.5f, kPickW - 1, kPickH - 1, 8);
-        strokeColor(Color(T.ink, T.wellDeep, enabled ? 0.82f : 0.9f)); strokeWidth(1.f); stroke();
+        Surface::inset(*this, px, kPickY, kPickW, kPickH, 8, enabled ? T.wellDeep : Color(T.wellDeep, T.well, 0.6f));
         const std::string label = !enabled && disabledLabel ? std::string(disabledLabel)
                                 : (current(k).empty() ? firstItem(k) : ellipsize(current(k), 32));
         Surface::text(*this, px + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, fg, enabled, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -401,7 +399,8 @@ private:
         const int n = (int)items.size() + 1;
         const float h = n * kItemH + (items.empty() ? kItemH : 0);
         beginPath(); roundedRect(px, top + 3, kListW, h, 10); fillColor(Color(0, 0, 0, 0.16f)); fill();
-        beginPath(); roundedRect(px, top, kListW, h, 10); fillColor(T.wellDeep); fill();
+        softShadow(*this, px, top, kListW, h, 10, 18.f, 10.f, 0.6f);
+        beginPath(); roundedRect(px, top, kListW, h, 10); fillPaint(linearGradient(px, top, px, top + h, lighter(T.wellDeep, 0.06f), T.wellDeep)); fill();
         for (int i = 0; i < n; ++i) {
             const std::string name = i == 0 ? firstItem(k) : ellipsize(items[i - 1], 44);
             const bool sel = (i == 0 && current(k).empty()) || (i > 0 && items[i - 1] == current(k));
@@ -426,7 +425,11 @@ private:
     // ---------- simple view ----------
     void stepCard(float x, int n, const char* title, bool done) {
         Surface::well(*this, x, 76, 296, 124, 16.f);
-        beginPath(); circle(x + 28, 104, 13); fillColor(done ? T.band[2] : T.quiet); fill();
+        {
+            const Color cc = done ? T.band[2] : T.quiet;
+            beginPath(); circle(x + 28, 106, 15); fillPaint(radialGradient(x + 28, 106, 9, 16, Color(0, 0, 0, 0.45f), Color(0, 0, 0, 0.f))); fill();
+            beginPath(); circle(x + 28, 104, 13); fillPaint(linearGradient(x, 91, x, 117, lighter(cc, 0.18f), darker(cc, 0.15f))); fill();
+        }
         char num[4]; std::snprintf(num, sizeof num, "%d", n);
         Surface::text(*this, x + 28, 105, num, 14, T.white, true);
         Surface::text(*this, x + 50, 104, title, 17, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -499,8 +502,8 @@ private:
         static const char* names[3] = { "Flat", "Natural", "Warm" };
         const int sel = (int)std::lround(vals[rTarget]);
         const float sw = kTgW / 3.f;
-        beginPath(); roundedRect(kTgX, kTgY, kTgW, kTgH, kTgH * 0.5f); fillColor(T.well); fill();
-        beginPath(); roundedRect(kTgX + 2 + sel * sw, kTgY + 2, sw - 4, kTgH - 4, (kTgH - 4) * 0.5f); fillColor(T.accent); fill();
+        Surface::inset(*this, kTgX, kTgY, kTgW, kTgH, kTgH * 0.5f, T.well);
+        Surface::raised(*this, kTgX + 3 + sel * sw, kTgY + 3, sw - 6, kTgH - 6, (kTgH - 6) * 0.5f, T.accent);
         for (int i = 0; i < 3; ++i)
             Surface::text(*this, kTgX + sw * (i + 0.5f), kTgY + kTgH * 0.5f + 1, names[i], 13, i == sel ? textOn(T.accent) : T.inkSoft, true);
     }
