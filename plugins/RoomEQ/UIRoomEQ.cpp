@@ -190,7 +190,7 @@ protected:
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
         Surface::text(*this, 32, 39, "Room EQ", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::chromeBadge(*this, 138, 42, 17);
+        logo.draw(*this, 146, 41, 30);
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
         if (surf.page == 1) drawSimple(); else drawDetailed();
@@ -267,6 +267,7 @@ private:
     }
 
     Surface surf;
+    Logo logo;
     float vals[kRoomParamCount] = {};
     float measured[kRoomBands] = {};
     bool haveMeasurement = false, pendingApply = false;

@@ -58,7 +58,7 @@ protected:
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
         Surface::text(*this, 32, 39, "Mid Verb", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::chromeBadge(*this, 144, 42, 17);
+        logo.draw(*this, 142, 41, 30);
         drawBand();
         surf.draw(*this);
     }
@@ -119,6 +119,7 @@ protected:
 
 private:
     Surface surf;
+    Logo logo;
     float vals[kMidVerbParamCount] = {};
     float wet = -60.f;
     int dragHandle = -1, hoverHandle = -1, lastHandle = -1;

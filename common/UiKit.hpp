@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <functional>
 #include "FontData.hpp"
+#include "LogoData.hpp"
 
 namespace uikit {
 
@@ -32,12 +33,10 @@ static const Theme T;
 
 static const char* const kFontBody = "si-regular";
 static const char* const kFontBold = "si-semibold";
-static const char* const kFontScriptName = "si-script";
 
 inline void loadFonts(NanoVG& g) {
     if (g.findFont(kFontBody) < 0) g.createFontFromMemory(kFontBody, kFontRegular, (unsigned)kFontRegularSize, false);
     if (g.findFont(kFontBold) < 0) g.createFontFromMemory(kFontBold, kFontSemiBold, (unsigned)kFontSemiBoldSize, false);
-    if (g.findFont(kFontScriptName) < 0) g.createFontFromMemory(kFontScriptName, kFontScript, (unsigned)kFontScriptSize, false);
 }
 
 struct Desc { float min, max, def; bool log, toggle; const char* unit; };
@@ -209,25 +208,6 @@ public:
         text(g, x + hw * 1.5f, y + h * 0.5f + 1, b, 13, sel ? T.white : T.inkSoft, true);
     }
 
-    // "By StreamingIdiot.com" in small brushed-steel script, stamped into the plate.
-    // NanoVG can't gradient-fill text, so the metal is built from layers: a light
-    // lower edge (stamped look), then lighter top, darker "horizon" band, mid bottom.
-    static void chromeBadge(NanoVG& g, float x, float cy, float size) {
-        const char* s = "By StreamingIdiot.com";
-        g.fontFace(kFontScriptName); g.fontSize(size);
-        g.textAlign(NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
-        DGL_NAMESPACE::Rectangle<float> r;
-        g.textBounds(x, cy, s, nullptr, r);
-        const float w = r.getWidth() + 4, top = r.getY() - 2, h = r.getHeight() + 4;
-        auto layer = [&](float dx, float dy, Color c) { g.fillColor(c); g.text(x + dx, cy + dy, s, nullptr); };
-        layer(0.f, 1.f, Color(255, 255, 255, 0.85f));                    // stamped highlight
-        const float mid = cy + size * 0.02f, band = size * 0.09f;
-        g.scissor(x - 2, top, w, mid - top);               layer(0, 0, Color(138, 145, 157));  // upper
-        g.scissor(x - 2, mid, w, band);                    layer(0, 0, Color(90, 97, 110));    // horizon
-        g.scissor(x - 2, mid + band, w, top + h - (mid + band)); layer(0, 0, Color(116, 123, 136)); // lower
-        g.resetScissor();
-    }
-
 private:
     int drag = -1, hover = -1;
     double dragY = 0;
@@ -307,6 +287,24 @@ private:
         g.beginPath(); g.roundedRect(cx - 2, std::fmin(zy, vy), 4, std::fmax(1.f, std::fabs(zy - vy)), 2); g.fillColor(c.color); g.fill();
         g.beginPath(); g.roundedRect(c.x, vy - 5, c.w, 10, 5); g.fillColor(hot ? c.color : T.ink); g.fill();
     }
+};
+
+// The StreamingIdiot logo (icon with the name beside it), drawn from the embedded PNG.
+// One per UI: the image belongs to that window's drawing context.
+class Logo {
+public:
+    // x = left edge, cy = vertical centre, h = height in layout pixels
+    void draw(NanoVG& g, float x, float cy, float h) {
+        if (!img.isValid()) img = g.createImageFromMemory(kLogoPng, (unsigned)kLogoPngSize, NanoVG::IMAGE_GENERATE_MIPMAPS);
+        if (!img.isValid()) return;
+        const auto sz = img.getSize();
+        const float w = h * float(sz.getWidth()) / float(sz.getHeight()), y = cy - h * 0.5f;
+        g.beginPath(); g.rect(x, y, w, h);
+        g.fillPaint(g.imagePattern(x, y, w, h, 0.f, img, 1.f));
+        g.fill();
+    }
+private:
+    DGL_NAMESPACE::NanoImage img;
 };
 
 } // namespace uikit
