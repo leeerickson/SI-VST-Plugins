@@ -18,6 +18,21 @@ static Desc mvDesc(uint32_t i) {
 static constexpr float kWX = 24, kWY = 72, kWW = 712, kWH = 218;
 static constexpr float kPlotX0 = kWX + 24, kPlotX1 = kWX + kWW - 24, kPlotTop = kWY + 44, kPlotBot = kWY + kWH - 34;
 
+// Suggested starting points. Anything a preset doesn't list goes back to its default.
+static std::vector<Preset> verbPresets() {
+    return {
+        { "Vocal Plate",     "bright, keeps words clear", { {mvMix,22}, {mvLength,1.4f}, {mvPreDelay,30}, {mvLowCut,300}, {mvHighCut,7000}, {mvWidth,110} } },
+        { "Small Room",      "podcasts and streams",      { {mvMix,15}, {mvLength,0.6f}, {mvPreDelay,8},  {mvLowCut,250}, {mvHighCut,5000}, {mvWidth,90} } },
+        { "Studio Booth",    "just a touch of air",       { {mvMix,10}, {mvLength,0.4f}, {mvPreDelay,5},  {mvLowCut,350}, {mvHighCut,6000}, {mvWidth,70} } },
+        { "Warm Hall",       "soft tail for singing",     { {mvMix,28}, {mvLength,3.0f}, {mvPreDelay,45}, {mvLowCut,200}, {mvHighCut,3500}, {mvWidth,120} } },
+        { "Big Cathedral",   "long and wide",             { {mvMix,35}, {mvLength,7.0f}, {mvPreDelay,70}, {mvLowCut,150}, {mvHighCut,4500}, {mvWidth,150} } },
+        { "Drum Room",       "short, punchy, no boom",    { {mvMix,20}, {mvLength,0.8f}, {mvPreDelay,10}, {mvLowCut,500}, {mvHighCut,8000}, {mvWidth,100} } },
+        { "Telephone Space", "narrow and lo-fi",          { {mvMix,30}, {mvLength,1.2f}, {mvPreDelay,20}, {mvLowCut,900}, {mvHighCut,2500}, {mvWidth,60} } },
+        { "Ambient Pad",     "long, dark music bed",      { {mvMix,40}, {mvLength,9.0f}, {mvPreDelay,100}, {mvLowCut,250}, {mvHighCut,3000}, {mvWidth,140} } },
+        { "Start Fresh",     "back to defaults",          { } },
+    };
+}
+
 class UIMidVerb : public UI
 {
 public:
@@ -28,7 +43,11 @@ public:
         T.accent = Color(155, 92, 255); T.accent2 = Color(232, 72, 200);
         loadFonts(*this);
         surf.page = 1;
-        surf.onSet  = [this](uint32_t p, float v) { vals[p] = v; setParameterValue(p, v); repaint(); };
+        surf.onSet  = [this](uint32_t p, float v) { vals[p] = v; setParameterValue(p, v); rematch(); repaint(); };
+        menu.list = verbPresets();
+        menu.place(DISTRHO_UI_DEFAULT_WIDTH - 24 - 260, 22, 260, 36, 370);
+        menu.alignRight = true;
+        for (uint32_t i = 0; i < kMidVerbParamCount; ++i) { const MidVerbParamInfo in = getMidVerbParamInfo(i); defs[i] = in.def; settable[i] = !in.output; }
         surf.onEdit = [this](uint32_t p, bool s)  { editParameter(p, s); };
 
         const float y = 360;
@@ -41,6 +60,7 @@ public:
             const MidVerbParamInfo info = getMidVerbParamInfo(i);
             if (!info.output) { vals[i] = info.def; surf.setValue(i, info.def); }
         }
+        rematch();
     }
 
 protected:
@@ -52,6 +72,7 @@ protected:
         }
         if (index < kMidVerbParamCount) vals[index] = value;
         surf.setValue(index, value);
+        rematch();
         repaint();
     }
 
@@ -63,12 +84,19 @@ protected:
         titleBadge(*this, 168, 40, "Mid Verb");
         drawBand();
         surf.draw(*this);
+        menu.draw(*this);
+        menu.drawList(*this);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (ev.button == 1 && ev.press) {
+            const int r = menu.press(x, y);
+            if (r >= 0) applyPreset(r);
+            if (r != -2) { repaint(); return true; }
+        } else if (menu.open) return true;
         if (ev.button == 1 && ev.press) {
             const int h = handleAt(x, y);
             if (h >= 0) {
@@ -93,6 +121,7 @@ protected:
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (menu.motion(x, y)) { repaint(); return true; }
         if (dragHandle >= 0) {
             setCut(dragHandle == 0 ? mvLowCut : mvHighCut, (float)freqAt(x));
             return true;
@@ -107,6 +136,7 @@ protected:
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (menu.open) return true;
         const int h = handleAt(x, y);
         if (h >= 0) {
             const uint32_t p = h == 0 ? mvLowCut : mvHighCut;
@@ -124,6 +154,23 @@ private:
     Logo logo;
     float vals[kMidVerbParamCount] = {};
     float wet = -60.f;
+    PresetMenu menu;
+    float defs[kMidVerbParamCount] = {};
+    bool settable[kMidVerbParamCount] = {};
+
+    void rematch() { menu.match(vals, defs, settable, kMidVerbParamCount); }
+
+    void applyPreset(int i)
+    {
+        const Preset& pr = menu.list[i];
+        for (uint32_t p = 0; p < kMidVerbParamCount; ++p) {
+            if (!settable[p]) continue;
+            const float v = PresetMenu::valueFor(pr, p, defs[p]);
+            editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+            vals[p] = v; surf.setValue(p, v);
+        }
+        rematch();
+    }
     int dragHandle = -1, hoverHandle = -1, lastHandle = -1;
     uint32_t lastTime = 0;
 
@@ -166,6 +213,7 @@ private:
         f = std::fmin(info.max, std::fmax(info.min, f));
         vals[p] = f;
         setParameterValue(p, f);
+        rematch();
         repaint();
     }
 

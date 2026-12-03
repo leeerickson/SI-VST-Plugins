@@ -419,7 +419,9 @@ public:
     int current = -1;      // -1 = the knobs don't match any preset ("Custom")
     bool open = false;
     float x = 0, y = 0, w = 220, h = 36, listW = 380;
+    bool alignRight = false;   // open the list leftwards from the button's right edge
     static constexpr float kItem = 34.f;
+    float listX() const { return alignRight ? x + w - listW : x; }
 
     void place(float X, float Y, float W, float H, float LW) { x = X; y = Y; w = W; h = H; listW = LW; }
 
@@ -457,7 +459,7 @@ public:
     // draw last, on top of everything else
     void drawList(NanoVG& g) const {
         if (!open) return;
-        const float lx = x, ly = y + h + 6, lh = kItem * list.size() + 12;
+        const float lx = listX(), ly = y + h + 6, lh = kItem * list.size() + 12;
         softShadow(g, lx, ly, listW, lh, 14.f, 18.f, 10.f, 0.6f);
         g.beginPath(); g.roundedRect(lx, ly, listW, lh, 14.f);
         g.fillPaint(g.linearGradient(lx, ly, lx, ly + lh, lighter(T.wellDeep, 0.04f), darker(T.wellDeep, 0.12f))); g.fill();
@@ -494,7 +496,7 @@ private:
     int hover = -1;
     int itemAt(double px, double py) const {
         const float ly = y + h + 6 + 6;
-        if (px < x + 6 || px > x + listW - 6 || py < ly) return -1;
+        if (px < listX() + 6 || px > listX() + listW - 6 || py < ly) return -1;
         const int i = (int)((py - ly) / kItem);
         return i < (int)list.size() ? i : -1;
     }

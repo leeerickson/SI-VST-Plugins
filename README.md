@@ -36,6 +36,8 @@ Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-ban
 
 **Starting point:** set Sub Octave to 20–35% and Air Octave to 15–30%, then lower each band's Threshold until its meter shows 2–4 dB of gain reduction. Balance the bands with Gain / EQ and set the Ceiling to -1 dB.
 
+**Presets** (pulldown in the header): Podcast Master, Livestream Mix, YouTube Loud, Live Voice, Gentle Music Master, Bass Boost, Bright and Airy, Broadcast -23, Lo-fi Warm and Start Fresh. Presets leave your Input and Volume alone.
+
 ## Room EQ
 
 Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**. The Simple view walks you through three steps (connect your mic, set the volume, measure) and then shows an analyzer screen: where your room is too loud (orange) or too quiet (purple), the correction (blue), the predicted result after correction (green), and the target you picked (dashed). Detailed view has the measurement settings and all 32 band sliders.
@@ -73,6 +75,8 @@ Notes:
 - Use it for monitoring only. **Bypass it when you render or export a mix**, because it's meant for your room, not your listeners.
 - The EQ settings are saved with your project, like any other plugin settings.
 
+**Presets** (pulldown in the header) choose how the correction is fitted, not the measurement itself: Studio Monitors, Desk Speakers, Laptop / Tiny Speakers, Living Room Hi-Fi, Boomy Room Fix, Cuts Only, Gentle Touch and Start Fresh. Each sets the target, the frequency range, max boost and cut, and strength. If you have already measured, the correction is re-fitted straight away, without measuring again.
+
 ## Mid Verb
 
 A simple reverb that stays out of the lows and highs, so it adds space without mud or hiss.
@@ -81,6 +85,8 @@ A simple reverb that stays out of the lows and highs, so it adds space without m
 - **Mix:** how much reverb you hear. **Length:** how long it rings out (0.3 to 10 s). **Pre-delay:** the gap before it starts, which keeps vocals clear. **Width:** how wide the reverb spreads.
 
 Under the hood: pre-delay, then the band filter, input diffusion, an 8-line feedback delay network, and the band filter again (24 dB/octave outside the band overall), followed by stereo width and an equal-power mix.
+
+**Presets** (pulldown in the header): Vocal Plate, Small Room, Studio Booth, Warm Hall, Big Cathedral, Drum Room, Telephone Space, Ambient Pad and Start Fresh.
 
 ## Voice Studio
 

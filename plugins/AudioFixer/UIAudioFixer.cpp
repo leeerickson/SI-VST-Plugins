@@ -19,6 +19,23 @@ static constexpr float kStageX = 262, kStageY = 92, kStageW = 436, kStageH = 268
 // view switch geometry
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 
+// Suggested starting points. Level target index: 0 = -14, 1 = -16, 2 = -18, 3 = -23 LUFS.
+// Anything a preset doesn't list goes back to its default; Input and Volume are left alone.
+static std::vector<Preset> fixerPresets() {
+    return {
+        { "Podcast Master",      "clear voices, -16 LUFS",  { {pGlue,60}, {pTone,5}, {pWidthAll,90}, {pClean,30}, {pSmooth,40}, {pLevel,60}, {pLevelTarget,1} } },
+        { "Livestream Mix",      "music + talk, -14 LUFS",  { {pGlue,55}, {pWidthAll,125}, {pSubAmount,20}, {pAirAmount,15}, {pLevel,50}, {pLevelTarget,0} } },
+        { "YouTube Loud",        "punchy and bright",       { {pGlue,75}, {pSubAmount,25}, {pAirAmount,25}, {pTone,10}, {pWidthAll,115}, {pLevel,70}, {pLevelTarget,0}, {pCeiling,-1} } },
+        { "Live Voice",          "mic on air, -18 LUFS",    { {pGlue,60}, {pWidthAll,70}, {pClean,50}, {pSmooth,50}, {pLevel,60}, {pLevelTarget,2} } },
+        { "Gentle Music Master", "light glue and air",      { {pGlue,45}, {pWidthAll,110}, {pAirAmount,10}, {pCeiling,-1} } },
+        { "Bass Boost",          "deeper, fuller lows",     { {pSubAmount,45}, {pGlue,55}, {pTone,-15} } },
+        { "Bright and Airy",     "sparkle on top",          { {pAirAmount,45}, {pTone,25}, {pWidthAll,120} } },
+        { "Broadcast -23",       "EBU R128 TV level",       { {pGlue,55}, {pLevel,70}, {pLevelTarget,3}, {pCeiling,-1} } },
+        { "Lo-fi Warm",          "dark, narrow, squeezed",  { {pTone,-40}, {pWidthAll,60}, {pGlue,65} } },
+        { "Start Fresh",         "back to defaults",        { } },
+    };
+}
+
 class UIAudioFixer : public UI
 {
 public:
@@ -33,8 +50,13 @@ public:
             if (p < kParamCount) vals[p] = v;        // keep our own copy current (shapes, hints)
             setParameterValue(p, v);
             if (p == pLevel) updateLevelHint();
+            rematch();
             repaint();
         };
+        menu.list = fixerPresets();
+        menu.place(350, 20, 260, 36, 400);
+        for (uint32_t i = 0; i < kParamCount; ++i) { const ParamInfo in = getParamInfo(i); defs[i] = in.def; settable[i] = !in.output; }
+        settable[pInputGain] = settable[pOutputGain] = false;   // presets leave your gain staging alone
         surf.onEdit = [this](uint32_t p, bool s)  { editParameter(p, s); };
 
         // ---- simple view ----
@@ -98,6 +120,7 @@ public:
             const ParamInfo p = getParamInfo(i);
             if (!p.output) { surf.setValue(i, p.def); vals[i] = p.def; }
         }
+        rematch();
     }
 
 protected:
@@ -122,7 +145,9 @@ protected:
         case pLoudness:  lufs = value; repaint(); return;
         case pInLevel: return;
         default:
-            if (surf.setValue(index, value)) repaint();
+            surf.setValue(index, value);
+            rematch();
+            repaint();
         }
     }
 
@@ -137,12 +162,19 @@ protected:
         if (surf.page == 1) drawSimple(); else drawDetailed();
         surf.draw(*this);
         if (surf.page == 1) drawLoudness(); else drawLiveDetail();
+        menu.draw(*this);
+        menu.drawList(*this);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();   // our own handlers get unscaled window pixels
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (ev.button == 1 && ev.press) {
+            const int r = menu.press(x, y);
+            if (r >= 0) applyPreset(r);
+            if (r != -2) { repaint(); return true; }
+        } else if (menu.open) return true;
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
             repaint(); return true;
@@ -162,12 +194,14 @@ protected:
     bool onMotion(const MotionEvent& ev) override
     {
         const double sc = drawScale();
+        if (menu.motion(ev.pos.getX() / sc, ev.pos.getY() / sc)) { repaint(); return true; }
         if (surf.motion(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.mod)) { repaint(); return true; }
         return false;
     }
     bool onScroll(const ScrollEvent& ev) override
     {
         const double sc = drawScale();
+        if (menu.open) return true;
         if (surf.scroll(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.delta.getY(), ev.mod)) { repaint(); return true; }
         return false;
     }
@@ -193,6 +227,25 @@ private:
 
     float gateGr = 0.f, deessGr = 0.f, rider = 0.f, lufs = -70.f;
 
+    PresetMenu menu;
+    float defs[kParamCount] = {};
+    bool settable[kParamCount] = {};
+
+    void rematch() { menu.match(vals, defs, settable, kParamCount); }
+
+    void applyPreset(int i)
+    {
+        const Preset& pr = menu.list[i];
+        for (uint32_t p = 0; p < kParamCount; ++p) {
+            if (!settable[p]) continue;
+            const float v = PresetMenu::valueFor(pr, p, defs[p]);
+            editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+            vals[p] = v; surf.setValue(p, v);
+        }
+        updateLevelHint();
+        rematch();
+    }
+
     // segmented pickers
     static constexpr float kTgtX = 736, kTgtY = 662, kTgtW = 184, kTgtH = 30;   // loudness target (simple)
     static constexpr float kHumX = 136, kHumY = 650, kHumW = 132, kHumH = 28;   // hum (detailed)
@@ -211,6 +264,7 @@ private:
     void setChoice(uint32_t p, float v) {
         vals[p] = v;
         editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+        rematch();
         repaint();
     }
     void updateLevelHint() {

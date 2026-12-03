@@ -38,6 +38,21 @@ static constexpr float kTgX = 92, kTgY = 488, kTgW = 270, kTgH = 30;
 // detailed-view sliders
 static constexpr float kEqX = 74.f, kEqStep = 27.4f, kEqY = 250.f, kEqH = 270.f;
 
+// Suggested starting points for how the correction is fitted (target 0 Flat, 1 Natural, 2 Warm).
+// They don't touch the measured curve; after a measurement the correction is re-fitted at once.
+static std::vector<Preset> roomPresets() {
+    return {
+        { "Studio Monitors",       "flat, full range",        { {rTarget,0}, {rLowLimit,30},  {rHighLimit,18000}, {rMaxBoost,6}, {rMaxCut,12}, {rAmount,100} } },
+        { "Desk Speakers",         "natural, small woofers",  { {rTarget,1}, {rLowLimit,60},  {rHighLimit,16000}, {rMaxBoost,4}, {rMaxCut,12}, {rAmount,100} } },
+        { "Laptop / Tiny Speakers","no bass chasing",         { {rTarget,1}, {rLowLimit,120}, {rHighLimit,14000}, {rMaxBoost,3}, {rMaxCut,12}, {rAmount,80} } },
+        { "Living Room Hi-Fi",     "warm, full lows",         { {rTarget,2}, {rLowLimit,30},  {rHighLimit,16000}, {rMaxBoost,6}, {rMaxCut,15}, {rAmount,100} } },
+        { "Boomy Room Fix",        "tames bass build-up",     { {rTarget,1}, {rLowLimit,25},  {rHighLimit,16000}, {rMaxBoost,2}, {rMaxCut,18}, {rAmount,100} } },
+        { "Cuts Only",             "never boosts, safest",    { {rTarget,1}, {rMaxBoost,0}, {rMaxCut,12} } },
+        { "Gentle Touch",          "light correction",        { {rTarget,1}, {rMaxBoost,3}, {rMaxCut,8}, {rAmount,60} } },
+        { "Start Fresh",           "back to defaults",        { } },
+    };
+}
+
 class UIRoomEQ : public UI
 {
 public:
@@ -51,8 +66,13 @@ public:
         surf.onSet    = [this](uint32_t p, float v) {
             if (p < kRoomParamCount) vals[p] = v;
             if (p == rTestNoise && selfMode()) { sm()->setTestNoise(v > 0.5f); repaint(); return; }
-            setParameterValue(p, v); repaint();
+            setParameterValue(p, v); rematch(); repaint();
         };
+        menu.list = roomPresets();
+        menu.place(300, 22, 280, 36, 400);
+        for (uint32_t i = 0; i < kRoomParamCount; ++i) defs[i] = getRoomParamInfo(i).def;
+        for (uint32_t p : { (uint32_t)rTarget, (uint32_t)rLowLimit, (uint32_t)rHighLimit, (uint32_t)rMaxBoost, (uint32_t)rMaxCut, (uint32_t)rAmount })
+            settable[p] = true;
         surf.onEdit   = [this](uint32_t p, bool s)  { editParameter(p, s); };
         surf.onButton = [this](uint32_t id) { buttonPressed(id); };
 
@@ -86,6 +106,7 @@ public:
             const RoomParamInfo p = getRoomParamInfo(i);
             if (!p.output) { surf.setValue(i, p.def); vals[i] = p.def; }
         }
+        rematch();
     }
 
 protected:
@@ -109,7 +130,9 @@ protected:
         case rMicLevel: micLvl = value; repaint(); return;
         case rDevStatus: devStatus = (int)std::lround(value); repaint(); return;
         default:
-            if (surf.setValue(index, value)) repaint();
+            surf.setValue(index, value);
+            if (index < kRoomParamCount && settable[index]) rematch();
+            repaint();
         }
     }
 
@@ -199,12 +222,21 @@ protected:
         surf.draw(*this);
         if (surf.page == 1) drawMeasureProgress();
         if (surf.page == 1 && openPicker >= 0) drawPickerList(openPicker);
+        menu.draw(*this);
+        menu.drawList(*this);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();   // our own handlers get unscaled window pixels
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (openPicker < 0) {
+            if (ev.button == 1 && ev.press) {
+                const int r = menu.press(x, y);
+                if (r >= 0) applyPreset(r);
+                if (r != -2) { repaint(); return true; }
+            } else if (menu.open) return true;
+        }
         if (openPicker >= 0) {                   // the list takes every click while it's open
             if (ev.press && ev.button == 1) {
                 const int k = openPicker;
@@ -244,6 +276,7 @@ protected:
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (menu.motion(x, y)) { repaint(); return true; }
         const bool hot = surf.page == 1 && openPicker < 0 && x >= kCalLinkX0 && x <= kCalLinkX1 && y >= kCalLinkY0 && y <= kCalLinkY1;
         if (hot != calLinkHot) { calLinkHot = hot; repaint(); }
         if (surf.motion(x, y, ev.mod)) { repaint(); return true; }
@@ -252,6 +285,7 @@ protected:
     bool onScroll(const ScrollEvent& ev) override
     {
         const double sc = drawScale();
+        if (menu.open) return true;
         if (surf.scroll(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.delta.getY(), ev.mod)) { repaint(); return true; }
         return false;
     }
@@ -271,6 +305,25 @@ private:
     Surface surf;
     Logo logo;
     float vals[kRoomParamCount] = {};
+    PresetMenu menu;
+    float defs[kRoomParamCount] = {};
+    bool settable[kRoomParamCount] = {};
+
+    void rematch() { menu.match(vals, defs, settable, kRoomParamCount); }
+
+    void applyPreset(int i)
+    {
+        const Preset& pr = menu.list[i];
+        for (uint32_t p = 0; p < kRoomParamCount; ++p) {
+            if (!settable[p]) continue;
+            const float v = PresetMenu::valueFor(pr, p, defs[p]);
+            editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+            vals[p] = v; surf.setValue(p, v);
+        }
+        if (!spots.empty()) applyFromSpots();
+        else if (anyCorrection()) { exportMsg = "Measure again to use the new preset."; exportOk = false; msgIsHint = true; }
+        rematch();
+    }
     float measured[kRoomBands] = {};
     bool haveMeasurement = false, pendingApply = false;
     std::vector<afx::roommeas::Bands> spots;   // one per measured spot, saved with the project
@@ -342,6 +395,7 @@ private:
         editParameter(rTarget, true); setParameterValue(rTarget, (float)t); editParameter(rTarget, false);
         if (!spots.empty()) applyFromSpots();
         else if (anyCorrection()) { exportMsg = "Measure again to use the new target."; exportOk = false; msgIsHint = true; }
+        rematch();
         repaint();
     }
 
