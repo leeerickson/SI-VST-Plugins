@@ -1,11 +1,14 @@
 // Room EQ DSP engine
 //   Measure: plays pink noise (main input muted, EQ bypassed), analyses the
 //   measurement mic on the sidechain against the noise that was sent, in 32
-//   bands, then computes an EQ curve that flattens the speakers + room.
+//   bands. `raw` is what the mic heard (normalised); `measured` is the EQ curve
+//   that brings speakers + room to the target. The UI averages several spots'
+//   raw results and fits the correction itself (RoomMeasure.hpp).
 //   Apply:   32-band graphic EQ (peaking filters) on the main signal.
 #pragma once
 #include "DspCommon.hpp"
 #include "RoomParams.hpp"
+#include "RoomMeasure.hpp"
 
 namespace afx {
 
@@ -36,14 +39,15 @@ public:
     int   status = kStatusIdle;
     float progress = 0.f;
     float micLevelDb = -90.f;
-    float measured[kRoomBands] = {};
+    float measured[kRoomBands] = {};   // correction for this measurement alone
+    float raw[kRoomBands] = {};        // what the mic heard, 0 dB = 100 Hz - 10 kHz average
 
     // measurement-mic calibration per band (dB the mic reads too hot); subtracted from measurements
     float micCal[kRoomBands] = {};
     void setMicCal(const float* v) { for (int k = 0; k < kRoomBands; ++k) micCal[k] = v ? v[k] : 0.f; }
 
     static constexpr double kAnalyzerQ = 4.48;  // ~1/3.1 octave bands
-    static constexpr double kEqQ = 3.0;         // a little wider for a smooth sum
+    static constexpr double kEqQ = roommeas::kEqQ;   // a little wider for a smooth sum
 
     RoomEqEngine() {
         for (uint32_t i = 0; i < kRoomParamCount; ++i) params[i] = getRoomParamInfo(i).def;
@@ -138,53 +142,21 @@ public:
 
     // Composite response (dB) of the EQ with given gains, at band k's centre
     double eqResponseDb(const float* gains, int k) const {
-        double db = 0;
-        for (int j = 0; j < kRoomBands; ++j) {
-            if (std::fabs(gains[j]) < 1e-3f) continue;
-            Biquad b; b.peaking(fs_, roomBandFreq(j), kEqQ, gains[j]);
-            db += 20.0 * std::log10(b.magnitudeAt(fs_, roomBandFreq(k)));
-        }
-        return db;
+        return roommeas::eqResponseDb(gains, roomBandFreq(k), fs_);
+    }
+
+    roommeas::Settings correctionSettings() const {
+        roommeas::Settings s;
+        s.lowLimit = params[rLowLimit]; s.highLimit = params[rHighLimit];
+        s.maxBoost = params[rMaxBoost]; s.maxCut = params[rMaxCut];
+        s.target = (int)std::lround(params[rTarget]);
+        return s;
     }
 
     // Turn a raw measurement (dB per band, mic relative to sent noise) into EQ gains.
     // Public so it can be unit-tested.
     void computeCorrection(const double* measDb, float* outGains) const {
-        const double lo = params[rLowLimit], hi = params[rHighLimit];
-        const float maxBoost = params[rMaxBoost], maxCut = params[rMaxCut];
-
-        // normalise to the average level in the main listening range
-        const double refLo = std::max(lo, 100.0), refHi = std::min(hi, 10000.0);
-        double sum = 0; int cnt = 0;
-        for (int k = 0; k < kRoomBands; ++k) {
-            const double f = roomBandFreq(k);
-            if (f >= refLo && f <= refHi) { sum += measDb[k]; ++cnt; }
-        }
-        const double avg = cnt ? sum / cnt : 0.0;
-
-        // target correction = inverse of deviation, smoothed across neighbours
-        double raw[kRoomBands], tgt[kRoomBands];
-        for (int k = 0; k < kRoomBands; ++k) raw[k] = -(measDb[k] - avg);
-        for (int k = 0; k < kRoomBands; ++k) {
-            const double a = raw[std::max(0, k - 1)], b = raw[k], c = raw[std::min(kRoomBands - 1, k + 1)];
-            tgt[k] = 0.15 * a + 0.7 * b + 0.15 * c;
-            const double f = roomBandFreq(k);
-            if (f < lo || f > hi) tgt[k] = 0.0;   // outside the speaker's range: leave alone
-            tgt[k] = std::min<double>(std::max<double>(tgt[k], -maxCut), maxBoost);
-        }
-
-        // fit graphic-EQ gains so the *combined* filter response hits the target
-        float g[kRoomBands];
-        for (int k = 0; k < kRoomBands; ++k) g[k] = (float)tgt[k];
-        for (int it = 0; it < 12; ++it) {
-            float ng[kRoomBands];
-            for (int k = 0; k < kRoomBands; ++k) {
-                const double err = tgt[k] - eqResponseDb(g, k);
-                ng[k] = (float)std::min<double>(std::max<double>(g[k] + 0.6 * err, -24.0), 12.0);
-            }
-            std::memcpy(g, ng, sizeof(g));
-        }
-        for (int k = 0; k < kRoomBands; ++k) outGains[k] = std::round(g[k] * 10.f) / 10.f;
+        roommeas::computeCorrection(measDb, correctionSettings(), outGains, fs_);
     }
 
 private:
@@ -217,6 +189,7 @@ private:
         double measDb[kRoomBands];
         for (int k = 0; k < kRoomBands; ++k)
             measDb[k] = 10.0 * std::log10((micE[k] + 1e-20) / (refE[k] + 1e-20)) - micCal[k];
+        roommeas::normalise(measDb, raw);
         computeCorrection(measDb, measured);
         status = kStatusDone;
         progress = 1.f;

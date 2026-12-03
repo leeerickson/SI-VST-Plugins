@@ -1,6 +1,9 @@
 // Offline tests for Room EQ: simulate a lumpy speaker/room, measure, correct, re-measure
 #include "../common/RoomEqDSP.hpp"
 #include "../common/MicCal.hpp"
+#include "../common/EqApoExport.hpp"
+#include <sstream>
+#include <clocale>
 #include <string>
 #include <cstdio>
 #include <vector>
@@ -176,6 +179,99 @@ int main() {
         RoomEqEngine ref; ref.setSampleRate(FS);
         const double d = ref.eqResponseDb(with, 28) - ref.eqResponseDb(without, 28);
         check(std::fabs(d - cal[28]) < 1.2, "Cal removes the mic's error at 10k (EQ response change vs cal, dB)", d);
+    }
+
+    // Equalizer APO export: the PK lines rebuild the same curve the plugin applies
+    {
+        float g[kRoomBands] = {};
+        g[3] = 4.0f; g[10] = -6.5f; g[17] = 2.2f; g[24] = -3.0f; g[29] = 5.9f; g[5] = 0.02f; // last one is "off"
+        std::setlocale(LC_NUMERIC, "de_DE.UTF-8");   // a comma-decimal host must not change the file
+        const std::string cfg = eqapo::makeConfig(g, 50.f, -1.f, "UMM-6 123456.txt");
+        std::setlocale(LC_NUMERIC, "C");
+        std::istringstream in(cfg); std::string line;
+        double preamp = 99; int filters = 0; bool commas = false;
+        float back[kRoomBands] = {};
+        while (std::getline(in, line)) {
+            if (line.rfind("Preamp:", 0) == 0) preamp = std::atof(line.c_str() + 7);
+            if (line.rfind("Filter", 0) == 0) {
+                ++filters;
+                if (line.find(',') != std::string::npos) commas = true;
+                double fc = 0, gain = 0, q = 0;
+                std::sscanf(line.c_str() + line.find("Fc"), "Fc %lf Hz Gain %lf dB Q %lf", &fc, &gain, &q);
+                int best = 0;
+                for (int k = 1; k < kRoomBands; ++k)
+                    if (std::fabs(std::log(roomBandFreq(k) / fc)) < std::fabs(std::log(roomBandFreq(best) / fc))) best = k;
+                back[best] = (float)gain;
+                if (std::fabs(q - RoomEqEngine::kEqQ) > 1e-6) commas = true;
+            }
+        }
+        check(filters == 5, "APO export writes one PK filter per active band", filters);
+        check(!commas, "APO export uses '.' decimals and the plugin's Q (1 = ok)", commas ? 0 : 1);
+        RoomEqEngine e; e.setSampleRate(48000.0);
+        float half[kRoomBands]; for (int k = 0; k < kRoomBands; ++k) half[k] = std::round(g[k] * 5.f) / 10.f;
+        double worst = 0;
+        for (int k = 0; k < kRoomBands; ++k) worst = std::max(worst, std::fabs(e.eqResponseDb(back, k) - e.eqResponseDb(half, k)));
+        check(worst < 0.15, "APO curve matches the plugin at 50% strength (max dB error)", worst);
+        const double pk = eqapo::peakBoostDb(half);
+        check(std::fabs(preamp - (-1.0 - pk)) < 0.06 && preamp < -1.0, "APO preamp = trim minus the highest boost (dB)", preamp);
+        check(eqapo::fmt(-0.04, 1) == "0.0" && eqapo::fmt(-2.25, 1) == "-2.3" && eqapo::fmt(80.6, 1) == "80.6",
+              "APO number formatting (1 = ok)", 1);
+    }
+
+    // Multi-spot averaging, target curves, saved measurements
+    {
+        using namespace afx::roommeas;
+        // two spots: same speaker, but a deep 100 Hz null that only exists at spot A
+        Bands a{}, b{};
+        for (int k = 0; k < kRoomBands; ++k) { a[k] = b[k] = 0.f; }
+        const int k100 = 9;    // 95 Hz band
+        a[k100] = -15.f; b[k100] = 0.f;
+        const Bands avg = average({ a, b });
+        // power average: the null mostly fills in (-15 and 0 dB -> about -2.7 dB before re-normalising)
+        check(avg[k100] > -4.0f && avg[k100] < -1.5f, "Power average fills one spot's null (dB at 95 Hz)", avg[k100]);
+
+        Settings st; st.maxBoost = 6; st.maxCut = 12;
+        float gOne[kRoomBands], gAvg[kRoomBands];
+        computeCorrection(a, st, gOne); computeCorrection(avg, st, gAvg);
+        RoomEqEngine e; e.setSampleRate(48000.0);
+        const double boostOne = e.eqResponseDb(gOne, k100), boostAvg = e.eqResponseDb(gAvg, k100);
+        check(boostAvg < boostOne - 2.0, "Averaged spots ask for less boost into a null (dB less)", boostOne - boostAvg);
+
+        // targets: on a flat room, Natural adds bass and tilts the highs down
+        Bands flat{};
+        st.target = kTargetNatural;
+        float gNat[kRoomBands]; computeCorrection(flat, st, gNat);
+        const int k50 = 6, k1k = 18, k12k = 29;   // 76 Hz, 1.1 kHz, 12.8 kHz
+        const double lowMinusMid = e.eqResponseDb(gNat, k50) - e.eqResponseDb(gNat, k1k);
+        const double highMinusMid = e.eqResponseDb(gNat, k12k) - e.eqResponseDb(gNat, k1k);
+        check(lowMinusMid > 1.0 && lowMinusMid < 3.0, "Natural target: 76 Hz above mids (dB)", lowMinusMid);
+        check(highMinusMid < -2.0 && highMinusMid > -4.5, "Natural target: 12.8k below mids (dB)", highMinusMid);
+        st.target = kTargetWarm;
+        float gWarm[kRoomBands]; computeCorrection(flat, st, gWarm);
+        check(e.eqResponseDb(gWarm, k50) - e.eqResponseDb(gWarm, k1k) > lowMinusMid + 1.0, "Warm target has more bass than Natural (1 = ok)", 1);
+        st.target = kTargetFlat;
+        float gFlat[kRoomBands]; computeCorrection(flat, st, gFlat);
+        double maxFlat = 0; for (int k = 0; k < kRoomBands; ++k) maxFlat = std::max(maxFlat, (double)std::fabs(gFlat[k]));
+        check(maxFlat < 0.05, "Flat target on a flat room = no correction (max dB)", maxFlat);
+
+        // saved measurements round-trip, under a comma-decimal locale too
+        Bands c{}; for (int k = 0; k < kRoomBands; ++k) c[k] = (float)((k % 7) - 3) * 1.37f;
+        std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+        const std::string enc = encode({ a, c });
+        const auto dec = decode(enc.c_str());
+        std::setlocale(LC_NUMERIC, "C");
+        double err = dec.size() == 2 ? 0.0 : 99.0;
+        for (size_t i = 0; i < dec.size(); ++i)
+            for (int k = 0; k < kRoomBands; ++k) err = std::max(err, (double)std::fabs(dec[i][k] - (i ? c[k] : a[k])));
+        check(err <= 0.051, "Saved spots round-trip (max dB error)", err);
+        check(decode("").empty() && decode("junk").empty() && decode("1|1,2").empty(), "Bad saved data is ignored (1 = ok)", 1);
+
+        // the engine reports what the mic heard: FakeRoom's 80 Hz boom shows up as a peak
+        RoomEqEngine m; m.setSampleRate(FS); m.setParam(rMeasureTime, 6.f);
+        FakeRoom room; float corr[kRoomBands];
+        measure(m, &room, corr);
+        const int k80 = 6;   // 76 Hz band
+        check(m.raw[k80] > 4.0f && m.raw[k80] < 9.0f, "Engine raw measurement shows the 80 Hz boom (dB)", m.raw[k80]);
     }
 
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);

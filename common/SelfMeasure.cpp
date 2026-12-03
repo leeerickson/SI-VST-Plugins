@@ -57,7 +57,7 @@ void SelfMeasure::setMicCal(const float* v)
 int   SelfMeasure::status() const   { return fEngine->status; }
 float SelfMeasure::progress() const { return fEngine->progress; }
 float SelfMeasure::micLevel() const { return fEngine->micLevelDb; }
-void  SelfMeasure::getMeasured(float* out) const { for (int k = 0; k < kRoomBands; ++k) out[k] = fEngine->measured[k]; }
+void  SelfMeasure::getMeasured(float* out) const { for (int k = 0; k < kRoomBands; ++k) out[k] = fEngine->raw[k]; }
 int   SelfMeasure::micStatus() const { return fMic->status(); }
 int   SelfMeasure::speakerStatus() const { return fSpk->status(); }
 

@@ -20,7 +20,7 @@ class PluginRoomEQ : public Plugin
 {
 public:
     PluginRoomEQ()
-        : Plugin(kRoomParamCount, 0, 3)   // states: mic calibration, mic device, speaker device
+        : Plugin(kRoomParamCount, 0, 4)   // states: mic calibration, mic device, speaker device, measurements
     {
         engine.setSampleRate(getSampleRate());
         self.setHostParams(engine.params);
@@ -71,8 +71,8 @@ protected:
 
     void initState(uint32_t index, State& state) override
     {
-        static const char* keys[3]   = { "mic_cal", "mic_device", "out_device" };
-        static const char* labels[3] = { "Mic calibration", "Mic device", "Speaker device" };
+        static const char* keys[4]   = { "mic_cal", "mic_device", "out_device", "room_meas" };
+        static const char* labels[4] = { "Mic calibration", "Mic device", "Speaker device", "Room measurements" };
         state.key = keys[index];
         state.defaultValue = "";   // no calibration / DAW sidechain / default speakers
         state.label = labels[index];
@@ -97,7 +97,7 @@ protected:
         const bool sm = self.active();
         if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)rDevStatus) {
             if (sm) { float v[kRoomBands]; self.getMeasured(v); return v[index - rMeasuredBase]; }
-            return engine.measured[index - rMeasuredBase];
+            return engine.raw[index - rMeasuredBase];
         }
         switch (index) {
         case rStatus:   return sm ? (float)self.status() : (float)engine.status;

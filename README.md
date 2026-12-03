@@ -38,24 +38,38 @@ Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-ban
 
 ## Room EQ
 
-Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**. The Simple view walks you through three steps (connect your mic, set the volume, measure) and then shows a chart of what your room does to the sound alongside the correction. Detailed view has the measurement settings and all 32 band sliders.
+Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**. The Simple view walks you through three steps (connect your mic, set the volume, measure) and then shows an analyzer screen: where your room is too loud (orange) or too quiet (purple), the correction (blue), the predicted result after correction (green), and the target you picked (dashed). Detailed view has the measurement settings and all 32 band sliders.
 
 1. Put a measurement mic (an omni like the Behringer ECM8000 or Dayton EMM-6, or a USB measurement mic) at your listening position, at ear height, pointing at the ceiling.
 2. In step 1, click the mic box and **pick your USB measurement mic** (for example the Dayton UMM-6). Room EQ opens it directly, so no routing is needed. (Or pick *DAW sidechain input* and route a mic track to the plugin's sidechain: in Reaper, use track routing to channels 3/4. In Cubase, Studio One, Ableton or FL Studio, use the plugin's sidechain selector. Don't monitor the mic track through the speakers.) The choice is saved with your project.
-3. In step 2, pick the **speakers** Room EQ should play the test noise through (usually your audio interface's main outputs). With a mic chosen in the plugin, Room EQ plays the noise and measures by itself, so the DAW doesn't need to be playing.
+3. In step 2, pick the **speakers** Room EQ should play the test noise through (usually your audio interface's main outputs). With a mic chosen in the plugin, Room EQ plays the noise and measures by itself, so the DAW doesn't need to be playing. In DAW sidechain mode the picker is greyed out and reads *Your DAW's output*: the noise plays through whatever output your DAW uses.
    **Turn your monitor volume down first.** Click **TEST NOISE** and raise the speakers to a comfortable, moderately loud level (around 75–80 dB SPL). The MIC meter should sit in the green.
-4. Click **MEASURE** and keep the room quiet. The plugin plays pink noise for *Measure Time* seconds and compares what the mic hears with the noise it sent out, in 32 bands. It then copies the correction into the 32 EQ sliders.
-5. Fine-tune by hand if you like. **Amount** scales the whole correction, and **EQ ON** toggles it so you can compare.
+4. Click **Measure my room** and keep the room quiet. The plugin plays pink noise for *Measure Time* seconds and compares what the mic hears with the noise it sent out, in 32 bands. It then sets the 32 EQ sliders.
+5. **Add more spots.** Move the mic about 30 cm (a foot) left, right, forward or back from your listening position and click **+ Add a spot**. Do this 2–4 times. Room EQ averages up to 5 spots, so the correction fixes what's true across your listening area instead of a dip that only exists at one exact point. **Start over** throws the spots away and measures fresh.
+6. **Pick a target.** *Flat* aims for a perfectly even response. *Natural* (a good default) keeps a little extra bass and lets the top end slope down gently, which is how most people prefer speakers that measure flat to sound in a real room. *Warm* does more of both. Changing the target refits the correction straight away, no new measurement needed.
+7. Fine-tune by hand if you like. **Strength** scales the whole correction, and **Correction on** toggles it so you can compare.
+
+The measurements are saved with your project, so the chart is still there when you reopen it, and you can still change the target later.
 
 **Mic calibration:** measurement mics come with a calibration file that describes the mic's own small errors. For a Dayton Audio UMM-6, download yours from daytonaudio.com using the serial number on the mic. In Room EQ, open **Detailed** and click **Load mic calibration**, then pick the `.txt` file. Step 1 will show "Calibrated", and every measurement after that subtracts the mic's error. The file is saved with your project. The same format works for Dayton EMM-6 / iMM-6 and miniDSP UMIK files.
+
+**Use the correction for all of Windows (Equalizer APO):** Room EQ only corrects audio that passes through your DAW. To correct everything your PC plays (YouTube, Spotify, games, calls), export the correction to [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), a free tool that applies an EQ to all Windows audio before it reaches the sound card.
+
+1. Install Equalizer APO. During setup, tick the output device your speakers are on, then restart Windows.
+2. Measure your room in Room EQ as above.
+3. Click **Use in all of Windows** and save the file. The save window opens in Equalizer APO's config folder (`C:\Program Files\EqualizerAPO\config`). Keep the name `StreamingIdiot-RoomEQ.txt`. If Windows won't let you save there, save to Documents and copy the file into that folder.
+4. Open Equalizer APO's **Configuration Editor**, click the **+** button, choose *Control > Include (Include configuration file)* and pick `StreamingIdiot-RoomEQ.txt`. Save. Or open `config.txt` in Notepad and add the line `Include: StreamingIdiot-RoomEQ.txt`.
+
+The exported file uses the same 32 filters as the plugin, scaled by **Strength**, with a preamp that lowers the volume by the largest boost so nothing clips. Re-export whenever you measure again; Equalizer APO picks up the change straight away. Don't use both at once: bypass Room EQ in your DAW while Equalizer APO is correcting the same speakers, or the correction is applied twice. Turn the correction off in Equalizer APO when you record or export audio from other apps.
 
 Detailed settings:
 - **Low Limit / High Limit:** bands outside your speakers' real range are left alone (they're shaded in the UI), so the EQ never tries to force bass out of small speakers.
 - **Max Boost / Max Cut:** boosts are limited (6 dB by default) because deep dips from room reflections can't be fixed by boosting. Cuts can go deeper.
-- Neighbouring bands are smoothed, and the EQ gains are fitted so the *combined* response of the filters hits the target.
+- Neighbouring bands are smoothed, and the EQ gains are fitted so the *combined* response of the filters hits the target. The chart's correction line shows that combined response, which is deeper than any single slider because neighbouring bands overlap.
+- Spots are power-averaged: a deep dip at one spot counts for less than the peaks shared by every spot, which is what you want, because boosting into a dip mostly wastes headroom.
 
 Notes:
-- This corrects the frequency balance at **one listening position**. It can't fix timing problems or very narrow room-mode notches. For best results, measure 2–3 times and compare.
+- This corrects the frequency balance around your listening position. It can't fix timing problems or very narrow room-mode notches. Averaging 3–5 spots gives the most even result.
 - Use it for monitoring only. **Bypass it when you render or export a mix**, because it's meant for your room, not your listeners.
 - The EQ settings are saved with your project, like any other plugin settings.
 
