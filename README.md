@@ -38,7 +38,7 @@ Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-ban
 
 ## Room EQ
 
-Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**. The Simple view walks you through three steps (connect your mic, set the volume, measure) and then shows a chart of what the mic heard in your room, the correction, and the target you picked. Detailed view has the measurement settings and all 32 band sliders.
+Flattens your speakers and room with pink noise and a measurement mic. Put it **last on the master bus**. The Simple view walks you through three steps (connect your mic, set the volume, measure) and then shows an analyzer screen: where your room is too loud (orange) or too quiet (purple), the correction (blue), the predicted result after correction (green), and the target you picked (dashed). Detailed view has the measurement settings and all 32 band sliders.
 
 1. Put a measurement mic (an omni like the Behringer ECM8000 or Dayton EMM-6, or a USB measurement mic) at your listening position, at ear height, pointing at the ceiling.
 2. In step 1, click the mic box and **pick your USB measurement mic** (for example the Dayton UMM-6). Room EQ opens it directly, so no routing is needed. (Or pick *DAW sidechain input* and route a mic track to the plugin's sidechain: in Reaper, use track routing to channels 3/4. In Cubase, Studio One, Ableton or FL Studio, use the plugin's sidechain selector. Don't monitor the mic track through the speakers.) The choice is saved with your project.

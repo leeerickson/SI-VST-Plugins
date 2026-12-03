@@ -11,6 +11,7 @@
 #include "RoomMeasure.hpp"
 #include <fstream>
 #include <sys/stat.h>
+#include <chrono>
 #include <sstream>
 
 START_NAMESPACE_DISTRHO
@@ -149,6 +150,12 @@ protected:
 
     void uiIdle() override
     {
+        if (reveal < 1.f) {
+            const double t = (animTime() - revealStart) / 0.9;   // 0.9 s sweep
+            reveal = (float)std::fmin(1.0, 1.0 - std::pow(1.0 - std::fmax(0.0, t), 3.0));
+            repaint();
+        }
+        if (status == kStatusMeasuring) repaint();   // keep the sweep and pulse moving
         if (selfMode()) {
             SelfMeasure* m = sm();
             const int st = m->status();
@@ -169,6 +176,7 @@ protected:
             addingSpot = false;
             setState("room_meas", afx::roommeas::encode(spots).c_str());
             applyFromSpots();
+            reveal = 0.f; revealStart = animTime();
             if (!selfMode()) setParameterValue(rMeasure, 0.f);
             repaint();
         }
@@ -251,7 +259,10 @@ private:
     bool haveMeasurement = false, pendingApply = false;
     std::vector<afx::roommeas::Bands> spots;   // one per measured spot, saved with the project
     afx::roommeas::Bands avgMeas{};            // their power average
-    bool addingSpot = false;                   // the running measurement adds a spot instead of starting over
+    bool addingSpot = false;
+    float reveal = 1.f;                        // 0..1 sweep-in of the curves after a measurement
+    double revealStart = -1.0;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();                   // the running measurement adds a spot instead of starting over
     int status = kStatusIdle, idleTicks = 0;
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
@@ -474,87 +485,189 @@ private:
     static float fx(double f) { return kChX + 56 + (kChW - 80) * (float)(std::log10(f / 20.0) / 3.0); }
     static float dy(float db) { return kChY + 30 + (kChH - 66) * (1.f - (db + 15.f) / 30.f); }
 
+    // ---- analyzer screen colours ----
+    static Color scrTop()   { return Color(24, 31, 47); }
+    static Color scrBot()   { return Color(11, 15, 24); }
+    static Color scrGrid()  { return Color(255, 255, 255, 0.055f); }
+    static Color scrText()  { return Color(150, 160, 182); }
+    static Color hot()      { return Color(255, 146, 64); }     // room too loud
+    static Color cold()     { return Color(140, 112, 255); }    // room too quiet
+    static Color corrCol()  { return Color(92, 150, 255); }
+    static Color afterCol() { return Color(90, 240, 196); }
+
+    static constexpr int kPts = 180;   // curve resolution across 20 Hz - 20 kHz
+    static double ptFreq(int i) { return 20.0 * std::pow(1000.0, i / double(kPts - 1)); }
+
+    // smooth (Catmull-Rom) interpolation of 32 band values at frequency f
+    static float bandsAt(const float* v, double f)
+    {
+        const double t = std::fmax(0.0, std::fmin(kRoomBands - 1.0, (kRoomBands - 1) * std::log10(f / 20.0) / 3.0));
+        const int i = std::min(kRoomBands - 2, (int)t);
+        const double u = t - i;
+        const double p0 = v[std::max(0, i - 1)], p1 = v[i], p2 = v[i + 1], p3 = v[std::min(kRoomBands - 1, i + 2)];
+        return (float)(0.5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u));
+    }
+    static float clampDb(float v) { return std::fmax(-15.f, std::fmin(15.f, v)); }
+
+    void curvePath(const float* y)
+    {
+        beginPath();
+        for (int i = 0; i < kPts; ++i) { if (i == 0) moveTo(fx(ptFreq(i)), dy(y[i])); else lineTo(fx(ptFreq(i)), dy(y[i])); }
+    }
+    // a line with a soft glow under it
+    void glowLine(const float* y, Color c, float width, float glow)
+    {
+        lineJoin(ROUND); lineCap(ROUND);
+        if (glow > 0.f) {
+            curvePath(y); strokeColor(Color(c.red, c.green, c.blue, 0.07f * glow)); strokeWidth(width * 6.f); stroke();
+            curvePath(y); strokeColor(Color(c.red, c.green, c.blue, 0.16f * glow)); strokeWidth(width * 3.f); stroke();
+        }
+        curvePath(y); strokeColor(c); strokeWidth(width); stroke();
+    }
+
     void drawChart()
     {
-        Surface::well(*this, kChX, kChY, kChW, kChH, 18.f);
-        // grid: dB lines and decade marks
+        const float x0 = fx(20), x1 = fx(20000), y0 = dy(15), y1 = dy(-15), zy = dy(0);
+        // the screen: dark glass set into the plate, with a light lip around it
+        beginPath(); roundedRect(kChX - 1, kChY - 1, kChW + 2, kChH + 2, 19); fillColor(Color(255, 255, 255, 0.55f)); fill();
+        beginPath(); roundedRect(kChX, kChY, kChW, kChH, 18);
+        fillPaint(linearGradient(0, kChY, 0, kChY + kChH, scrTop(), scrBot())); fill();
+        beginPath(); roundedRect(kChX, kChY, kChW, kChH, 18);
+        fillPaint(boxGradient(kChX, kChY, kChW, kChH, 18, 26, Color(0, 0, 0, 0.f), Color(0, 0, 0, 0.35f))); fill();
+        // faint glare across the top
+        beginPath(); roundedRect(kChX + 2, kChY + 2, kChW - 4, kChH * 0.42f, 16);
+        fillPaint(linearGradient(0, kChY, 0, kChY + kChH * 0.42f, Color(255, 255, 255, 0.045f), Color(255, 255, 255, 0.f))); fill();
+
+        // bands outside the speakers' range: darker, left alone
+        const float lo = vals[rLowLimit], hi = vals[rHighLimit];
+        beginPath(); rect(x0, y0 - 6, fx(lo) - x0, y1 - y0 + 12); rect(fx(hi), y0 - 6, x1 - fx(hi), y1 - y0 + 12);
+        fillColor(Color(0, 0, 0, 0.22f)); fill();
+
+        // grid
         for (int db = -12; db <= 12; db += 6) {
             const float y = dy((float)db);
-            beginPath(); moveTo(fx(20), y); lineTo(fx(20000), y);
-            strokeColor(db == 0 ? Color(T.ink, T.well, 0.55f) : Color(T.ink, T.well, 0.88f)); strokeWidth(1.f); stroke();
+            beginPath(); moveTo(x0, y); lineTo(x1, y);
+            strokeColor(db == 0 ? Color(255, 255, 255, 0.20f) : scrGrid()); strokeWidth(1.f); stroke();
             char b[8]; std::snprintf(b, sizeof b, db == 0 ? "0" : "%+d", db);
-            Surface::text(*this, fx(20) - 10, y, b, 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+            Surface::text(*this, x0 - 12, y, b, 11, scrText(), false, ALIGN_RIGHT | ALIGN_MIDDLE);
         }
         static const double marks[] = { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 };
         static const char* mlab[] = { "20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k" };
-        for (int i = 0; i < 10; ++i)
-            Surface::text(*this, fx(marks[i]), kChY + kChH - 20, mlab[i], 11, T.inkSoft);
+        for (int i = 0; i < 10; ++i) {
+            beginPath(); moveTo(fx(marks[i]), y0 - 6); lineTo(fx(marks[i]), y1 + 6);
+            strokeColor(scrGrid()); strokeWidth(1.f); stroke();
+            Surface::text(*this, fx(marks[i]), kChY + kChH - 18, mlab[i], 11, scrText());
+        }
 
+        const bool measuring = status == kStatusMeasuring;
         const bool show = haveMeasurement || anyCorrection();
-        if (!show) {
-            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f - 14, "Your room will show up here", 17, T.ink, true);
+        if (!show && !measuring) {
+            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f - 14, "Your room will show up here", 17, Color(235, 239, 247), true);
             Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f + 10,
-                          "After measuring you'll see what your speakers and room do to the sound, and the fix.", 13, T.inkSoft);
-            return;
+                          "After measuring you'll see what your speakers and room do to the sound, and the fix.", 13, scrText());
         }
-        // "your room": what the mic heard (averaged over the spots). Projects saved before
-        // measurements were kept only have the correction, so fall back to its inverse.
-        const bool real = !spots.empty();
-        float room[kRoomBands];
-        for (int k = 0; k < kRoomBands; ++k)
-            room[k] = std::fmax(-15.f, std::fmin(15.f, real ? avgMeas[k] : -vals[rBandBase + k]));
-        const float amt = vals[rEqOn] > 0.5f ? vals[rAmount] * 0.01f : 0.f;
-        beginPath();
-        moveTo(fx(roomBandFreq(0)), dy(0));
-        for (int k = 0; k < kRoomBands; ++k) lineTo(fx(roomBandFreq(k)), dy(room[k]));
-        lineTo(fx(roomBandFreq(kRoomBands - 1)), dy(0));
-        closePath();
-        fillColor(Color(T.ink, T.well, 0.80f)); fill();
-        beginPath();
-        for (int k = 0; k < kRoomBands; ++k) {
-            const float x = fx(roomBandFreq(k)), y = dy(room[k]);
-            if (k == 0) moveTo(x, y); else lineTo(x, y);
-        }
-        strokeColor(Color(T.ink, T.well, 0.45f)); strokeWidth(1.5f); stroke();
-        // target curve (only when it isn't flat), dashed
-        const int tg = (int)std::lround(vals[rTarget]);
-        if (tg != afx::roommeas::kTargetFlat) {
-            double t[kRoomBands];
-            for (int k = 0; k < kRoomBands; ++k) t[k] = afx::roommeas::targetDb(tg, roomBandFreq(k));
-            const double ta = afx::roommeas::refAverage(t);
-            for (int i = 0; i < 120; i += 2) {
-                const double f0 = 20.0 * std::pow(1000.0, i / 120.0), f1 = 20.0 * std::pow(1000.0, (i + 1) / 120.0);
+
+        if (show) {
+            // curves
+            const bool real = !spots.empty();
+            const float amt = vals[rEqOn] > 0.5f ? vals[rAmount] * 0.01f : 0.f;
+            float roomB[kRoomBands], g[kRoomBands];
+            for (int k = 0; k < kRoomBands; ++k) {
+                roomB[k] = real ? avgMeas[k] : -vals[rBandBase + k];
+                g[k] = vals[rBandBase + k] * amt;
+            }
+            float room[kPts], corr[kPts], after[kPts], tgt[kPts];
+            const int tg = (int)std::lround(vals[rTarget]);
+            double ta = 0;
+            if (tg != afx::roommeas::kTargetFlat) {
+                double t[kRoomBands];
+                for (int k = 0; k < kRoomBands; ++k) t[k] = afx::roommeas::targetDb(tg, roomBandFreq(k));
+                ta = afx::roommeas::refAverage(t);
+            }
+            for (int i = 0; i < kPts; ++i) {
+                const double f = ptFreq(i);
+                const float r = bandsAt(roomB, f), c = (float)afx::roommeas::eqResponseDb(g, f);
+                room[i] = clampDb(r); corr[i] = clampDb(c);
+                after[i] = clampDb(f >= lo && f <= hi ? r + c : r);
+                tgt[i] = (float)(afx::roommeas::targetDb(tg, f) - ta);
+            }
+
+            // reveal sweep after a new measurement; dimmed while a new one runs
+            const float rx = x0 + (x1 - x0) * reveal;
+            save();
+            scissor(kChX, kChY, rx - kChX, kChH);
+            if (measuring) globalAlpha(0.25f);
+
+            // room: warm where it's too loud, cool where it's too quiet
+            beginPath(); moveTo(x0, zy);
+            for (int i = 0; i < kPts; ++i) lineTo(fx(ptFreq(i)), dy(room[i]));
+            lineTo(x1, zy); closePath();
+            save(); intersectScissor(kChX, y0 - 10, kChW, zy - y0 + 10);
+            fillPaint(linearGradient(0, dy(9.f), 0, zy, Color(hot().red, hot().green, hot().blue, 0.85f), Color(hot().red, hot().green, hot().blue, 0.12f))); fill();
+            restore();
+            beginPath(); moveTo(x0, zy);
+            for (int i = 0; i < kPts; ++i) lineTo(fx(ptFreq(i)), dy(room[i]));
+            lineTo(x1, zy); closePath();
+            save(); intersectScissor(kChX, zy, kChW, y1 - zy + 10);
+            fillPaint(linearGradient(0, zy, 0, dy(-9.f), Color(cold().red, cold().green, cold().blue, 0.12f), Color(cold().red, cold().green, cold().blue, 0.85f))); fill();
+            restore();
+            glowLine(room, Color(255, 255, 255, 0.38f), 1.2f, 0.f);
+
+            if (tg != afx::roommeas::kTargetFlat) {
+                for (int i = 0; i + 1 < kPts; i += 3) {
+                    beginPath(); moveTo(fx(ptFreq(i)), dy(tgt[i])); lineTo(fx(ptFreq(i + 1)), dy(tgt[i + 1]));
+                    strokeColor(Color(255, 255, 255, 0.55f)); strokeWidth(1.5f); lineCap(ROUND); stroke();
+                }
+            }
+            glowLine(corr, amt > 0.f ? corrCol() : Color(corrCol(), Color(120, 130, 150), 0.6f), 2.5f, amt > 0.f ? 1.f : 0.f);
+            if (real && amt > 0.f) glowLine(after, afterCol(), 2.2f, 1.f);
+
+            // bright leading edge while revealing
+            if (reveal < 1.f) {
+                beginPath(); rect(rx - 40, y0 - 6, 40, y1 - y0 + 12);
+                fillPaint(linearGradient(rx - 40, 0, rx, 0, Color(90, 240, 196, 0.f), Color(afterCol().red, afterCol().green, afterCol().blue, 0.25f))); fill();
+            }
+            restore();
+
+            // legend
+            float lx = kChX + 64; const float ly = kChY + 20;
+            auto swatch = [&](Color c, const char* label, bool line) {
                 beginPath();
-                moveTo(fx(f0), dy((float)(afx::roommeas::targetDb(tg, f0) - ta)));
-                lineTo(fx(f1), dy((float)(afx::roommeas::targetDb(tg, f1) - ta)));
-                strokeColor(T.ink); strokeWidth(1.5f); stroke();
+                if (line) roundedRect(lx, ly - 1.5f, 16, 3, 1.5f); else roundedRect(lx, ly - 4, 16, 8, 3);
+                fillColor(c); fill();
+                Surface::text(*this, lx + 22, ly + 1, label, 12, Color(225, 230, 240), true, ALIGN_LEFT | ALIGN_MIDDLE);
+                lx += 22 + std::strlen(label) * 7.0f + 22;
+            };
+            swatch(hot(), "Too loud", false);
+            swatch(cold(), "Too quiet", false);
+            swatch(corrCol(), amt > 0.f ? "Correction" : "Correction (off)", true);
+            if (real && amt > 0.f) swatch(afterCol(), "After correction", true);
+            if (tg != afx::roommeas::kTargetFlat) swatch(Color(255, 255, 255, 0.55f), "Target", true);
+            if (real && spots.size() > 1) {
+                char b[32]; std::snprintf(b, sizeof b, "Average of %d spots", (int)spots.size());
+                Surface::text(*this, kChX + kChW - 24, ly + 1, b, 12, scrText(), false, ALIGN_RIGHT | ALIGN_MIDDLE);
             }
         }
-        // correction curve: what the 32 filters add up to (neighbouring bands overlap,
-        // so this is deeper than any single slider)
-        float g[kRoomBands];
-        for (int k = 0; k < kRoomBands; ++k) g[k] = vals[rBandBase + k] * amt;
-        beginPath();
-        for (int i = 0; i <= 120; ++i) {
-            const double f = 20.0 * std::pow(1000.0, i / 120.0);
-            const float x = fx(f), y = dy(std::fmax(-15.f, std::fmin(15.f, (float)afx::roommeas::eqResponseDb(g, f))));
-            if (i == 0) moveTo(x, y); else lineTo(x, y);
-        }
-        strokeColor(T.band[1]); strokeWidth(3.f); lineJoin(ROUND); stroke();
 
-        // legend, plain words
-        beginPath(); roundedRect(kChX + 64, kChY + 18, 18, 8, 3); fillColor(Color(T.ink, T.well, 0.6f)); fill();
-        Surface::text(*this, kChX + 88, kChY + 22, "Your room", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        beginPath(); roundedRect(kChX + 170, kChY + 19, 18, 5, 2); fillColor(T.band[1]); fill();
-        Surface::text(*this, kChX + 194, kChY + 22, amt > 0.f ? "Correction" : "Correction (off)", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        if (tg != afx::roommeas::kTargetFlat) {
-            for (int i = 0; i < 3; ++i) { beginPath(); moveTo(kChX + 310 + i * 7, kChY + 22); lineTo(kChX + 314 + i * 7, kChY + 22); strokeColor(T.ink); strokeWidth(1.5f); stroke(); }
-            Surface::text(*this, kChX + 336, kChY + 22, "Target", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        // measuring: a scanning sweep across the screen
+        if (measuring) {
+            const float sx = x0 + (x1 - x0) * progress;
+            beginPath(); rect(x0, y0 - 6, sx - x0, y1 - y0 + 12);
+            fillPaint(linearGradient(x0, 0, sx, 0, Color(255, 70, 90, 0.f), Color(255, 70, 90, 0.16f))); fill();
+            beginPath(); moveTo(sx, y0 - 6); lineTo(sx, y1 + 6);
+            strokeColor(Color(255, 90, 110, 0.9f)); strokeWidth(2.f); stroke();
+            const float pulse = 0.5f + 0.5f * (float)std::sin(animTime() * 6.0);
+            beginPath(); roundedRect(kChX + kChW * 0.5f - 80, kChY + kChH * 0.5f - 18, 160, 36, 18); fillColor(Color(10, 13, 21, 0.85f)); fill();
+            beginPath(); circle(kChX + kChW * 0.5f - 64, kChY + kChH * 0.5f, 5);
+            fillColor(Color(255, 70, 90, 0.4f + 0.6f * pulse)); fill();
+            Surface::text(*this, kChX + kChW * 0.5f - 52, kChY + kChH * 0.5f, "LISTENING", 18, Color(255, 235, 238), true, ALIGN_LEFT | ALIGN_MIDDLE);
         }
-        if (real && spots.size() > 1) {
-            char b[32]; std::snprintf(b, sizeof b, "Average of %d spots", (int)spots.size());
-            Surface::text(*this, kChX + kChW - 24, kChY + 22, b, 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
-        }
+    }
+
+    // seconds since the UI opened, for animation
+    double animTime() const
+    {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     }
 
     // ---------- detailed view ----------
