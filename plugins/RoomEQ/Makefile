@@ -3,17 +3,18 @@
 
 NAME = si_roomeq
 
-FILES_DSP = PluginRoomEQ.cpp
+FILES_DSP = PluginRoomEQ.cpp MicCaptureImpl.cpp
 FILES_UI  = UIRoomEQ.cpp
 
 include ../../dpf/Makefile.plugins.mk
 
 BUILD_CXX_FLAGS += -I../../common
 
+# single-binary formats only (the UI lists capture devices through the plugin's MicCapture code)
 TARGETS = vst3 clap
 
 ifneq ($(WINDOWS),true)
-TARGETS += lv2_sep
+LINK_FLAGS += -lpthread -ldl
 endif
 
 all: $(TARGETS)

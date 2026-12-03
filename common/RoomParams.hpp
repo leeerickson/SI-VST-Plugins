@@ -24,7 +24,8 @@ enum RoomParamId : uint32_t {
     rProgress,
     rMicLevel,
     rMeasuredBase,                   // 32 measured correction values
-    kRoomParamCount = rMeasuredBase + kRoomBands
+    rDevStatus = rMeasuredBase + kRoomBands,   // mic device: 0 sidechain, 1 running, 2 failed
+    kRoomParamCount
 };
 
 enum RoomStatus { kStatusIdle = 0, kStatusMeasuring = 1, kStatusDone = 2, kStatusNoMic = 3 };
@@ -83,6 +84,7 @@ inline RoomParamInfo getRoomParamInfo(uint32_t i)
     case rStatus:      set("Status",       "status",    "",     0.f,   3.f,     0.f, false, true, true); break;
     case rProgress:    set("Progress",     "progress",  "",     0.f,   1.f,     0.f, false, true); break;
     case rMicLevel:    set("Mic Level",    "miclvl",    "dB", -90.f,   0.f,   -90.f, false, true); break;
+    case rDevStatus:   set("Mic Device",   "micdev",    "",     0.f,   2.f,     0.f, false, true, true); break;
     default:           set("?", "unknown", "", 0.f, 1.f, 0.f); break;
     }
     return p;

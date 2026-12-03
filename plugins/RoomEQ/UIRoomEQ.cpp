@@ -5,6 +5,7 @@
 #include "RoomParams.hpp"
 #include "UiKit.hpp"
 #include "MicCal.hpp"
+#include "MicCapture.hpp"
 #include <fstream>
 #include <sstream>
 
@@ -20,6 +21,8 @@ static Desc roomDesc(uint32_t i) {
 enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003 };
 
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
+// mic picker (step 1) and its pop-up list
+static constexpr float kPickX = 44, kPickY = 124, kPickW = 256, kPickH = 32, kItemH = 30, kListW = 340;
 // simple-view chart
 static constexpr float kChX = 24, kChY = 216, kChW = 912, kChH = 262;
 // detailed-view sliders
@@ -86,6 +89,7 @@ protected:
         }
         case rProgress: progress = value; repaint(); return;
         case rMicLevel: micLvl = value; repaint(); return;
+        case rDevStatus: devStatus = (int)std::lround(value); repaint(); return;
         default:
             if (surf.setValue(index, value)) repaint();
         }
@@ -93,6 +97,7 @@ protected:
 
     void stateChanged(const char* key, const char* value) override
     {
+        if (std::strcmp(key, "mic_device") == 0) { micDevice = value ? value : ""; repaint(); return; }
         if (std::strcmp(key, "mic_cal") != 0) return;
         std::string name; float v[kRoomBands];
         calName = miccal::decode(value, name, v) ? name : std::string();
@@ -146,12 +151,26 @@ protected:
         if (surf.page == 1) drawSimple(); else drawDetailed();
         surf.draw(*this);
         if (surf.page == 1) drawMeasureProgress();
+        if (surf.page == 1 && pickerOpen) drawPickerList();
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();   // our own handlers get unscaled window pixels
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (pickerOpen) {                       // the list takes every click while it's open
+            if (ev.press && ev.button == 1) {
+                const int i = pickerItemAt(x, y);
+                if (i == 0) chooseMic("");
+                else if (i > 0) chooseMic(devices[i - 1]);
+                pickerOpen = false; repaint();
+            }
+            return true;
+        }
+        if (surf.page == 1 && ev.press && ev.button == 1 && x >= kPickX && x <= kPickX + kPickW && y >= kPickY && y <= kPickY + kPickH) {
+            devices = MicCapture::listDevices();
+            pickerOpen = true; repaint(); return true;
+        }
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
             repaint(); return true;
@@ -191,6 +210,64 @@ private:
     int status = kStatusIdle, idleTicks = 0;
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
+    std::string micDevice;               // "" = DAW sidechain
+    std::vector<std::string> devices;
+    bool pickerOpen = false;
+    int devStatus = 0;
+
+    void chooseMic(const std::string& name)
+    {
+        micDevice = name;
+        setState("mic_device", name.c_str());
+    }
+
+    int pickerItemAt(double x, double y) const
+    {
+        const float top = kPickY + kPickH + 6;
+        if (x < kPickX || x > kPickX + kListW || y < top) return -1;
+        const int i = (int)((y - top) / kItemH);
+        return i <= (int)devices.size() ? i : -1;
+    }
+
+    static std::string ellipsize(const std::string& s, size_t n)
+    {
+        return s.size() <= n ? s : s.substr(0, n - 1) + "\xE2\x80\xA6";
+    }
+
+    void drawPicker()
+    {
+        beginPath(); roundedRect(kPickX, kPickY, kPickW, kPickH, 8); fillColor(T.white); fill();
+        beginPath(); roundedRect(kPickX + 0.5f, kPickY + 0.5f, kPickW - 1, kPickH - 1, 8);
+        strokeColor(Color(T.ink, T.white, 0.8f)); strokeWidth(1.f); stroke();
+        const std::string label = micDevice.empty() ? "DAW sidechain input" : ellipsize(micDevice, 32);
+        Surface::text(*this, kPickX + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        // chevron
+        const float cx = kPickX + kPickW - 16, cy = kPickY + kPickH * 0.5f;
+        beginPath(); moveTo(cx - 5, cy - 2); lineTo(cx, cy + 3); lineTo(cx + 5, cy - 2);
+        strokeColor(T.ink); strokeWidth(2.f); lineCap(ROUND); lineJoin(ROUND); stroke();
+    }
+
+    void drawPickerList()
+    {
+        const float top = kPickY + kPickH + 6;
+        const int n = (int)devices.size() + 1;
+        const float h = n * kItemH + (devices.empty() ? kItemH : 0);
+        beginPath(); roundedRect(kPickX, top + 3, kListW, h, 10); fillColor(Color(0, 0, 0, 0.16f)); fill();
+        beginPath(); roundedRect(kPickX, top, kListW, h, 10); fillColor(T.white); fill();
+        for (int i = 0; i < n; ++i) {
+            const std::string name = i == 0 ? "DAW sidechain input" : ellipsize(devices[i - 1], 44);
+            const bool sel = (i == 0 && micDevice.empty()) || (i > 0 && devices[i - 1] == micDevice);
+            const float y = top + i * kItemH;
+            if (sel) { beginPath(); roundedRect(kPickX + 4, y + 3, kListW - 8, kItemH - 6, 6); fillColor(Color(T.band[1], T.white, 0.85f)); fill(); }
+            Surface::text(*this, kPickX + 14, y + kItemH * 0.5f + 1, name.c_str(), 13, T.ink, sel, ALIGN_LEFT | ALIGN_MIDDLE);
+            if (i == 0) {
+                beginPath(); moveTo(kPickX + 10, y + kItemH - 0.5f); lineTo(kPickX + kListW - 10, y + kItemH - 0.5f);
+                strokeColor(Color(T.ink, T.white, 0.88f)); strokeWidth(1.f); stroke();
+            }
+        }
+        if (devices.empty())
+            Surface::text(*this, kPickX + 14, top + kItemH * 1.5f, "No microphones found. Is it plugged in?", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
 
     bool anyCorrection() const {
         for (int k = 0; k < kRoomBands; ++k) if (std::fabs(vals[rBandBase + k]) > 0.05f) return true;
@@ -210,20 +287,22 @@ private:
     {
         const bool micOk = micLvl > -70.f, micHot = micLvl > -6.f;
         const bool levelSet = vals[rTestNoise] > 0.5f || status == kStatusDone;
-        stepCard(24,  1, "Connect your mic", micOk || status == kStatusDone);
+        stepCard(24,  1, "Choose your mic", micOk || status == kStatusDone);
         stepCard(332, 2, "Set the volume", levelSet);
         stepCard(640, 3, "Measure", status == kStatusDone);
 
         if (!calName.empty())
             Surface::text(*this, 304, 104, "Calibrated", 12, T.band[2], true, ALIGN_RIGHT | ALIGN_MIDDLE);
         // step 1: mic meter
-        Surface::text(*this, 44, 134, "Send your measurement mic to this", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::text(*this, 44, 151, "plugin's sidechain input.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawPicker();
         const float mn = std::fmax(0.f, std::fmin(1.f, (micLvl + 80.f) / 80.f));
         beginPath(); roundedRect(44, 170, 180, 10, 5); fillColor(T.tickOff); fill();
         if (mn > 0.01f) { beginPath(); roundedRect(44, 170, 180 * mn, 10, 5); fillColor(micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft)); fill(); }
-        Surface::text(*this, 236, 175, micHot ? "Too loud" : (micOk ? "Hearing you" : "No signal"), 12,
-                      micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft), true, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (devStatus == MicCapture::kFailed)
+            Surface::text(*this, 236, 175, "Can't open", 12, T.onAir, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        else
+            Surface::text(*this, 236, 175, micHot ? "Too loud" : (micOk ? "Hearing you" : "No signal"), 12,
+                          micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft), true, ALIGN_LEFT | ALIGN_MIDDLE);
 
         // step 2
         Surface::text(*this, 352, 134, "Start low, then raise your speakers", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
