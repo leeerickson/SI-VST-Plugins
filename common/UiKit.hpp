@@ -16,20 +16,33 @@ namespace uikit {
 using DGL_NAMESPACE::Color;
 using DGL_NAMESPACE::NanoVG;
 
+// StreamingIdiot dark theme: deep indigo night with neon accents taken from the logo.
+// Each plugin sets its own signature colour (accent / accent2) before building its controls.
 struct Theme {
-    Color plate   { 227, 231, 225 };   // faceplate
-    Color well    { 211, 217, 210 };   // recessed areas
-    Color wellDeep{ 196, 203, 196 };
-    Color ink     { 30, 38, 56 };      // printed text, knob bodies
-    Color inkSoft { 107, 115, 133 };   // secondary text
-    Color tickOff { 30, 38, 56, 0.16f };
-    Color onAir   { 232, 54, 75 };     // anything live / warning
-    Color knobHi  { 255, 255, 255, 0.10f };
-    Color white   { 250, 251, 249 };
-    // band colours, low -> high
-    Color band[4] = { Color(122, 62, 157), Color(47, 91, 234), Color(15, 157, 138), Color(201, 150, 0) };
+    Color plate   { 20, 18, 43 };      // background
+    Color well    { 32, 29, 64 };      // panels
+    Color wellDeep{ 46, 42, 88 };      // inset tracks, quiet controls
+    Color ink     { 241, 238, 255 };   // text
+    Color inkSoft { 156, 151, 194 };   // secondary text
+    Color tickOff { 255, 255, 255, 0.13f };
+    Color onAir   { 255, 77, 106 };    // anything live / warning
+    Color knob    { 54, 49, 104 };     // knob bodies
+    Color knobHi  { 255, 255, 255, 0.08f };
+    Color white   { 255, 255, 255 };
+    Color quiet   { 66, 60, 122 };     // secondary buttons
+    // band colours, low -> high (neon versions of the logo palette)
+    Color band[4] = { Color(178, 102, 255), Color(77, 124, 255), Color(34, 211, 176), Color(255, 194, 61) };
+    // per-plugin signature colour (defaults: logo orange -> magenta)
+    Color accent  { 255, 138, 61 };
+    Color accent2 { 226, 62, 160 };
 };
-static const Theme T;
+static Theme T;   // one per plugin UI; set T.accent / T.accent2 in the UI constructor
+
+// readable text colour on top of a filled colour
+inline Color textOn(const Color& c) {
+    const float lum = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue;
+    return lum > 0.58f ? Color(20, 18, 43) : Color(255, 255, 255);
+}
 
 static const char* const kFontBody = "si-regular";
 static const char* const kFontBold = "si-semibold";
@@ -197,15 +210,15 @@ public:
         g.beginPath(); g.roundedRect(x, y, w, h, r); g.fillColor(c); g.fill();
         // inner top shadow line: reads as a recess in the plate
         g.beginPath(); g.moveTo(x + r, y + 0.75f); g.lineTo(x + w - r, y + 0.75f);
-        g.strokeColor(Color(0, 0, 0, 0.07f)); g.strokeWidth(1.5f); g.stroke();
+        g.strokeColor(Color(255, 255, 255, 0.06f)); g.strokeWidth(1.5f); g.stroke();
     }
     // Segmented two-way switch; returns geometry so the UI can hit-test it.
     static void segmented(NanoVG& g, float x, float y, float w, float h, const char* a, const char* b, int sel) {
         g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillColor(T.well); g.fill();
         const float hw = w * 0.5f;
-        g.beginPath(); g.roundedRect(x + 2 + (sel ? hw : 0), y + 2, hw - 4, h - 4, (h - 4) * 0.5f); g.fillColor(T.ink); g.fill();
-        text(g, x + hw * 0.5f, y + h * 0.5f + 1, a, 13, sel ? T.inkSoft : T.white, true);
-        text(g, x + hw * 1.5f, y + h * 0.5f + 1, b, 13, sel ? T.white : T.inkSoft, true);
+        g.beginPath(); g.roundedRect(x + 2 + (sel ? hw : 0), y + 2, hw - 4, h - 4, (h - 4) * 0.5f); g.fillColor(T.accent); g.fill();
+        text(g, x + hw * 0.5f, y + h * 0.5f + 1, a, 13, sel ? T.inkSoft : textOn(T.accent), true);
+        text(g, x + hw * 1.5f, y + h * 0.5f + 1, b, 13, sel ? textOn(T.accent) : T.inkSoft, true);
     }
 
 private:
@@ -233,6 +246,13 @@ private:
                                      : (tn <= n + 1e-4f && n > 0.002f);
             const bool major = (t % ((nTicks - 1) / 4)) == 0;
             const float ro = major ? rOut + 3 : rOut;
+            if (lit) {   // neon glow under lit ticks
+                g.beginPath();
+                g.moveTo(c.x + std::cos(a) * rIn, c.y + std::sin(a) * rIn);
+                g.lineTo(c.x + std::cos(a) * ro,  c.y + std::sin(a) * ro);
+                g.strokeColor(Color(c.color, Color(c.color.red * 255, c.color.green * 255, c.color.blue * 255, 0.0f), 0.72f));
+                g.strokeWidth(big ? 7.f : 5.f); g.lineCap(NanoVG::ROUND); g.stroke();
+            }
             g.beginPath();
             g.moveTo(c.x + std::cos(a) * rIn, c.y + std::sin(a) * rIn);
             g.lineTo(c.x + std::cos(a) * ro,  c.y + std::sin(a) * ro);
@@ -240,8 +260,8 @@ private:
             g.strokeWidth(big ? 2.6f : 2.0f); g.lineCap(NanoVG::ROUND); g.stroke();
         }
         // ink disc with a soft top highlight
-        g.beginPath(); g.circle(c.x, c.y + (big ? 3.f : 2.f), c.w); g.fillColor(Color(0, 0, 0, 0.10f)); g.fill();   // drop
-        g.beginPath(); g.circle(c.x, c.y, c.w); g.fillColor(T.ink); g.fill();
+        g.beginPath(); g.circle(c.x, c.y + (big ? 3.f : 2.f), c.w); g.fillColor(Color(0, 0, 0, 0.35f)); g.fill();   // drop
+        g.beginPath(); g.circle(c.x, c.y, c.w); g.fillColor(T.knob); g.fill();
         g.beginPath(); g.circle(c.x, c.y - c.w * 0.18f, c.w * 0.78f); g.fillColor(T.knobHi); g.fill();
         // notch
         const float an = a0 + (a1 - a0) * n;
@@ -273,10 +293,10 @@ private:
         text(g, c.x + tw + 10, c.y + c.h * 0.5f + 1, c.label.c_str(), 14, hot ? T.ink : T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
     }
     static void drawButton(NanoVG& g, const Control& c, bool hot) {
-        g.beginPath(); g.roundedRect(c.x, c.y + 2, c.w, c.h, c.h * 0.5f); g.fillColor(Color(0, 0, 0, 0.12f)); g.fill();
+        g.beginPath(); g.roundedRect(c.x, c.y + 2, c.w, c.h, c.h * 0.5f); g.fillColor(Color(0, 0, 0, 0.30f)); g.fill();
         g.beginPath(); g.roundedRect(c.x, c.y, c.w, c.h, c.h * 0.5f);
         g.fillColor(hot ? Color(c.color, T.white, 0.12f) : c.color); g.fill();
-        text(g, c.x + c.w * 0.5f, c.y + c.h * 0.5f + 1, c.label.c_str(), c.h > 34 ? 17 : 14, T.white, true);
+        text(g, c.x + c.w * 0.5f, c.y + c.h * 0.5f + 1, c.label.c_str(), c.h > 34 ? 17 : 14, textOn(c.color), true);
     }
     static void drawVSlider(NanoVG& g, const Control& c, bool hot) {
         const float n = toNorm(c.d, c.value);
@@ -297,8 +317,9 @@ inline float titleBadge(NanoVG& g, float x, float cy, const char* name, float h 
     DGL_NAMESPACE::Rectangle<float> r;
     g.textBounds(0, 0, name, nullptr, r);
     const float pad = h * 0.5f, w = r.getWidth() + pad * 2.f, y = cy - h * 0.5f, mid = x + w * 0.5f;
-    const Color orange(244, 118, 64), magenta(214, 58, 170), purple(118, 52, 240);
-    g.beginPath(); g.roundedRect(x, y + 2, w, h, h * 0.5f); g.fillColor(Color(0, 0, 0, 0.14f)); g.fill();   // soft drop
+    // the plugin's signature gradient: accent -> mix -> accent2
+    const Color orange = T.accent, purple = T.accent2, magenta(T.accent, T.accent2, 0.5f);
+    g.beginPath(); g.roundedRect(x - 3, y - 3, w + 6, h + 6, h * 0.5f + 3); g.fillColor(Color(magenta, T.plate, 0.75f)); g.fill();   // neon halo
     g.scissor(x, y, mid - x + 1.5f, h);   // halves overlap so no seam shows
     g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(x, y, mid, y, orange, magenta)); g.fill();
     g.scissor(mid - 0.5f, y, x + w - mid + 0.5f, h);
@@ -307,8 +328,9 @@ inline float titleBadge(NanoVG& g, float x, float cy, const char* name, float h 
     // light top edge, like the gloss on the logo's camera body
     g.beginPath(); g.roundedRect(x + 1, y + 1, w - 2, h * 0.5f, h * 0.25f); g.fillColor(Color(255, 255, 255, 0.10f)); g.fill();
     g.fontFace(kFontBold); g.fontSize(h * 0.58f); g.textAlign(NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE);
-    g.fillColor(Color(0, 0, 0, 0.18f)); g.text(x + w * 0.5f, cy + 2, name, nullptr);
-    g.fillColor(Color(255, 255, 255)); g.text(x + w * 0.5f, cy + 1, name, nullptr);
+    const Color tc = textOn(magenta);
+    if (tc.red > 0.5f) { g.fillColor(Color(0, 0, 0, 0.22f)); g.text(x + w * 0.5f, cy + 2, name, nullptr); }
+    g.fillColor(tc); g.text(x + w * 0.5f, cy + 1, name, nullptr);
     return w;
 }
 

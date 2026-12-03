@@ -44,6 +44,8 @@ public:
     UIRoomEQ()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)   // scale with Windows display scaling
     {
+        // this plugin's signature colour (cyan), set before any control copies it
+        T.accent = Color(63, 211, 245); T.accent2 = Color(84, 64, 232);
         loadFonts(*this);
 
         surf.onSet    = [this](uint32_t p, float v) {
@@ -55,16 +57,16 @@ public:
         surf.onButton = [this](uint32_t id) { buttonPressed(id); };
 
         // always visible
-        surf.add(kToggle, rEqOn, 600, 26, 150, 24, "Correction on", roomDesc(rEqOn), T.band[1], 0);
+        surf.add(kToggle, rEqOn, 600, 26, 150, 24, "Correction on", roomDesc(rEqOn), T.accent, 0);
 
         // ---- simple view ----
         surf.add(kToggle, rTestNoise, 352, 162, 200, 26, "Play test noise", roomDesc(rTestNoise), T.onAir, 1);
-        surf.add(kButton, kBtnMeasure, 662, 132, 250, 42, "Measure my room", roomDesc(rMeasure), T.ink, 1);
-        surf.add(kButton, kBtnAddSpot, 806, 90, 112, 26, "+ Add a spot", roomDesc(rMeasure), T.band[1], kHidden);
-        surf.add(kKnob, rAmount,     420, 532, 22, 0, "Strength", roomDesc(rAmount), T.band[1], 1);
+        surf.add(kButton, kBtnMeasure, 662, 132, 250, 42, "Measure my room", roomDesc(rMeasure), T.accent, 1);
+        surf.add(kButton, kBtnAddSpot, 806, 90, 112, 26, "+ Add a spot", roomDesc(rMeasure), T.accent, kHidden);
+        surf.add(kKnob, rAmount,     420, 532, 22, 0, "Strength", roomDesc(rAmount), T.accent, 1);
         surf.add(kKnob, rOutputTrim, 540, 532, 22, 0, "Output",   roomDesc(rOutputTrim), T.ink, 1);
-        surf.add(kButton, kBtnExportApo, 788, 514, 148, 32, "Use in all of Windows", roomDesc(rEqOn), T.ink, 1);
-        surf.add(kButton, kBtnResetEq, 788, 554, 148, 28, "Clear correction", roomDesc(rEqOn), T.inkSoft, 1);
+        surf.add(kButton, kBtnExportApo, 788, 514, 148, 32, "Use in all of Windows", roomDesc(rEqOn), T.accent, 1);
+        surf.add(kButton, kBtnResetEq, 788, 554, 148, 28, "Clear correction", roomDesc(rEqOn), T.quiet, 1);
 
         // ---- detailed view ----
         float x = 84.f; const float y = 124.f, dx = 124.f;
@@ -72,13 +74,13 @@ public:
         surf.add(kKnob, rMeasureTime, x, y, 18, 0, "Measure for",  roomDesc(rMeasureTime), T.onAir, 2); x += dx;
         surf.add(kKnob, rLowLimit,    x, y, 18, 0, "Lowest note",  roomDesc(rLowLimit), T.ink, 2); x += dx;
         surf.add(kKnob, rHighLimit,   x, y, 18, 0, "Highest note", roomDesc(rHighLimit), T.ink, 2); x += dx;
-        surf.add(kKnob, rMaxBoost,    x, y, 18, 0, "Max boost",    roomDesc(rMaxBoost), T.band[1], 2); x += dx;
-        surf.add(kKnob, rMaxCut,      x, y, 18, 0, "Max cut",      roomDesc(rMaxCut), T.band[1], 2);
-        surf.add(kButton, kBtnLoadCal,  764, 86, 156, 30, "Load mic file", roomDesc(rEqOn), T.ink, 2);
-        surf.add(kButton, kBtnClearCal, 764, 150, 74, 24, "Remove", roomDesc(rEqOn), T.inkSoft, 2);
-        surf.add(kButton, kBtnFlipCal,  846, 150, 74, 24, "Flip sign", roomDesc(rEqOn), T.inkSoft, 2);
+        surf.add(kKnob, rMaxBoost,    x, y, 18, 0, "Max boost",    roomDesc(rMaxBoost), T.accent, 2); x += dx;
+        surf.add(kKnob, rMaxCut,      x, y, 18, 0, "Max cut",      roomDesc(rMaxCut), T.accent, 2);
+        surf.add(kButton, kBtnLoadCal,  764, 86, 156, 30, "Load mic file", roomDesc(rEqOn), T.accent, 2);
+        surf.add(kButton, kBtnClearCal, 764, 150, 74, 24, "Remove", roomDesc(rEqOn), T.quiet, 2);
+        surf.add(kButton, kBtnFlipCal,  846, 150, 74, 24, "Flip sign", roomDesc(rEqOn), T.quiet, 2);
         for (int k = 0; k < kRoomBands; ++k)
-            surf.add(kVSlider, rBandBase + k, kEqX + k * kEqStep - 8, kEqY, 16, kEqH, "", roomDesc(rBandBase + k), T.band[1], 2);
+            surf.add(kVSlider, rBandBase + k, kEqX + k * kEqStep - 8, kEqY, 16, kEqH, "", roomDesc(rBandBase + k), T.accent, 2);
 
         for (uint32_t i = 0; i < kRoomParamCount; ++i) {
             const RoomParamInfo p = getRoomParamInfo(i);
@@ -348,7 +350,7 @@ private:
         status = st;
         if (Control* b = surf.findButton(kBtnMeasure)) {
             b->label = st == kStatusMeasuring ? "Stop" : (!spots.empty() ? "Start over" : "Measure my room");
-            b->color = st == kStatusMeasuring ? T.onAir : T.ink;
+            b->color = st == kStatusMeasuring ? T.onAir : T.accent;
         }
         updateAddSpot();
     }
@@ -381,9 +383,9 @@ private:
     {
         const float px = pickerX(k);
         const Color fg = enabled ? T.ink : T.inkSoft;
-        beginPath(); roundedRect(px, kPickY, kPickW, kPickH, 8); fillColor(enabled ? T.white : Color(T.white, T.well, 0.55f)); fill();
+        beginPath(); roundedRect(px, kPickY, kPickW, kPickH, 8); fillColor(enabled ? T.wellDeep : Color(T.wellDeep, T.well, 0.6f)); fill();
         beginPath(); roundedRect(px + 0.5f, kPickY + 0.5f, kPickW - 1, kPickH - 1, 8);
-        strokeColor(Color(T.ink, T.white, enabled ? 0.8f : 0.88f)); strokeWidth(1.f); stroke();
+        strokeColor(Color(T.ink, T.wellDeep, enabled ? 0.82f : 0.9f)); strokeWidth(1.f); stroke();
         const std::string label = !enabled && disabledLabel ? std::string(disabledLabel)
                                 : (current(k).empty() ? firstItem(k) : ellipsize(current(k), 32));
         Surface::text(*this, px + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, fg, enabled, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -399,16 +401,16 @@ private:
         const int n = (int)items.size() + 1;
         const float h = n * kItemH + (items.empty() ? kItemH : 0);
         beginPath(); roundedRect(px, top + 3, kListW, h, 10); fillColor(Color(0, 0, 0, 0.16f)); fill();
-        beginPath(); roundedRect(px, top, kListW, h, 10); fillColor(T.white); fill();
+        beginPath(); roundedRect(px, top, kListW, h, 10); fillColor(T.wellDeep); fill();
         for (int i = 0; i < n; ++i) {
             const std::string name = i == 0 ? firstItem(k) : ellipsize(items[i - 1], 44);
             const bool sel = (i == 0 && current(k).empty()) || (i > 0 && items[i - 1] == current(k));
             const float y = top + i * kItemH;
-            if (sel) { beginPath(); roundedRect(px + 4, y + 3, kListW - 8, kItemH - 6, 6); fillColor(Color(T.band[1], T.white, 0.85f)); fill(); }
+            if (sel) { beginPath(); roundedRect(px + 4, y + 3, kListW - 8, kItemH - 6, 6); fillColor(Color(T.accent, T.wellDeep, 0.72f)); fill(); }
             Surface::text(*this, px + 14, y + kItemH * 0.5f + 1, name.c_str(), 13, T.ink, sel, ALIGN_LEFT | ALIGN_MIDDLE);
             if (i == 0) {
                 beginPath(); moveTo(px + 10, y + kItemH - 0.5f); lineTo(px + kListW - 10, y + kItemH - 0.5f);
-                strokeColor(Color(T.ink, T.white, 0.88f)); strokeWidth(1.f); stroke();
+                strokeColor(Color(T.ink, T.wellDeep, 0.85f)); strokeWidth(1.f); stroke();
             }
         }
         if (items.empty())
@@ -424,7 +426,7 @@ private:
     // ---------- simple view ----------
     void stepCard(float x, int n, const char* title, bool done) {
         Surface::well(*this, x, 76, 296, 124, 16.f);
-        beginPath(); circle(x + 28, 104, 13); fillColor(done ? T.band[2] : T.ink); fill();
+        beginPath(); circle(x + 28, 104, 13); fillColor(done ? T.band[2] : T.quiet); fill();
         char num[4]; std::snprintf(num, sizeof num, "%d", n);
         Surface::text(*this, x + 28, 105, num, 14, T.white, true);
         Surface::text(*this, x + 50, 104, title, 17, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -442,9 +444,9 @@ private:
         if (!calName.empty())
             Surface::text(*this, 304, 104, calLinkHot ? "Change file" : "Calibrated", 12, T.band[2], true, ALIGN_RIGHT | ALIGN_MIDDLE);
         else {
-            Surface::text(*this, 304, 104, "Add mic file", 12, calLinkHot ? T.ink : T.band[1], true, ALIGN_RIGHT | ALIGN_MIDDLE);
+            Surface::text(*this, 304, 104, "Add mic file", 12, calLinkHot ? T.ink : T.accent, true, ALIGN_RIGHT | ALIGN_MIDDLE);
             beginPath(); moveTo(304 - 61, 112.5f); lineTo(304, 112.5f);
-            strokeColor(calLinkHot ? T.ink : Color(T.band[1], T.well, 0.4f)); strokeWidth(1.f); stroke();
+            strokeColor(calLinkHot ? T.ink : Color(T.accent, T.well, 0.4f)); strokeWidth(1.f); stroke();
         }
         // step 1: mic meter
         drawPicker(0);
@@ -498,9 +500,9 @@ private:
         const int sel = (int)std::lround(vals[rTarget]);
         const float sw = kTgW / 3.f;
         beginPath(); roundedRect(kTgX, kTgY, kTgW, kTgH, kTgH * 0.5f); fillColor(T.well); fill();
-        beginPath(); roundedRect(kTgX + 2 + sel * sw, kTgY + 2, sw - 4, kTgH - 4, (kTgH - 4) * 0.5f); fillColor(T.ink); fill();
+        beginPath(); roundedRect(kTgX + 2 + sel * sw, kTgY + 2, sw - 4, kTgH - 4, (kTgH - 4) * 0.5f); fillColor(T.accent); fill();
         for (int i = 0; i < 3; ++i)
-            Surface::text(*this, kTgX + sw * (i + 0.5f), kTgY + kTgH * 0.5f + 1, names[i], 13, i == sel ? T.white : T.inkSoft, true);
+            Surface::text(*this, kTgX + sw * (i + 0.5f), kTgY + kTgH * 0.5f + 1, names[i], 13, i == sel ? textOn(T.accent) : T.inkSoft, true);
     }
 
     void drawMeasureProgress()
@@ -730,7 +732,7 @@ private:
             const double f = roomBandFreq(k);
             if (f < lo || f > hi) {   // outside the speakers' range: left alone
                 beginPath(); roundedRect(xx - kEqStep * 0.5f + 1, kEqY - 8, kEqStep - 2, kEqH + 16, 6);
-                fillColor(Color(T.ink, T.well, 0.93f)); fill();
+                fillColor(Color(0, 0, 0, 0.28f)); fill();
             }
             char lbl[12]; roomFreqLabel(k, lbl, sizeof lbl);
             Surface::text(*this, xx, kEqY + kEqH + (k % 2 ? 36 : 22), lbl, 10, T.inkSoft);

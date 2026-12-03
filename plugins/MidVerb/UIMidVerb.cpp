@@ -24,14 +24,16 @@ public:
     UIMidVerb()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)   // scale with Windows display scaling
     {
+        // this plugin's signature colour (purple), set before any control copies it
+        T.accent = Color(155, 92, 255); T.accent2 = Color(232, 72, 200);
         loadFonts(*this);
         surf.page = 1;
         surf.onSet  = [this](uint32_t p, float v) { vals[p] = v; setParameterValue(p, v); repaint(); };
         surf.onEdit = [this](uint32_t p, bool s)  { editParameter(p, s); };
 
         const float y = 360;
-        auto& m = surf.add(kKnob, mvMix,      122, y, 32, 0, "Mix",       mvDesc(mvMix),      T.band[1]); m.hint = "How much reverb you hear";
-        auto& l = surf.add(kKnob, mvLength,   292, y, 32, 0, "Length",    mvDesc(mvLength),   T.band[1]); l.hint = "How long it rings out";
+        auto& m = surf.add(kKnob, mvMix,      122, y, 32, 0, "Mix",       mvDesc(mvMix),      T.accent); m.hint = "How much reverb you hear";
+        auto& l = surf.add(kKnob, mvLength,   292, y, 32, 0, "Length",    mvDesc(mvLength),   T.accent); l.hint = "How long it rings out";
         auto& p = surf.add(kKnob, mvPreDelay, 466, y, 32, 0, "Pre-delay", mvDesc(mvPreDelay), T.ink);     p.hint = "Gap before it starts";
         auto& w = surf.add(kKnob, mvWidth,    636, y, 32, 0, "Width",     mvDesc(mvWidth),    T.ink);     w.hint = "Stereo spread of the reverb";
 
@@ -204,13 +206,13 @@ private:
         }
         lineTo(kPlotX1, kPlotBot);
         closePath();
-        fillColor(Color(T.band[1], T.well, 0.78f - 0.38f * glow)); fill();
+        fillColor(Color(T.accent, T.well, 0.78f - 0.38f * glow)); fill();
         beginPath();
         for (int i = 0; i <= steps; ++i) {
             const double f = 20.0 * std::pow(1000.0, i / double(steps));
             if (i == 0) moveTo(xAt(f), yAt(bandDb(f))); else lineTo(xAt(f), yAt(bandDb(f)));
         }
-        strokeColor(T.band[1]); strokeWidth(2.5f); lineJoin(ROUND); stroke();
+        strokeColor(T.accent); strokeWidth(2.5f); lineJoin(ROUND); stroke();
 
         // plain-language labels for the rolled-off sides
         const float xl = xAt(vals[mvLowCut]), xh = xAt(vals[mvHighCut]);
@@ -224,7 +226,7 @@ private:
             const bool hot = h == dragHandle || h == hoverHandle;
             beginPath(); circle(x, y + 2, hot ? 11.f : 9.f); fillColor(Color(0, 0, 0, 0.15f)); fill();
             beginPath(); circle(x, y, hot ? 11.f : 9.f); fillColor(T.ink); fill();
-            beginPath(); circle(x, y, 3.f); fillColor(T.white); fill();
+            beginPath(); circle(x, y, 3.f); fillColor(T.plate); fill();
             const std::string lab = hz(h == 0 ? vals[mvLowCut] : vals[mvHighCut]);
             Surface::text(*this, x, y - 22, lab.c_str(), 12, T.ink, true);
         }

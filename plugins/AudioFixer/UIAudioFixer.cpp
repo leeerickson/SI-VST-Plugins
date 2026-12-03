@@ -25,6 +25,8 @@ public:
     UIAudioFixer()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)   // scale with Windows display scaling
     {
+        // this plugin's signature colour (orange), set before any control copies it
+        T.accent = Color(255, 138, 61); T.accent2 = Color(226, 62, 160);
         loadFonts(*this);
 
         surf.onSet  = [this](uint32_t p, float v) {
@@ -53,11 +55,11 @@ public:
 
         // live row
         const float ly = 650;
-        auto& cl = surf.add(kKnob, pClean,  150, ly, 40, 0, "Clean",  descFor(pClean),  T.band[2], 1);
+        auto& cl = surf.add(kKnob, pClean,  150, ly, 40, 0, "Clean",  descFor(pClean),  T.accent, 1);
         cl.hint = "Removes rumble, hum and room noise";
-        auto& sm = surf.add(kKnob, pSmooth, 370, ly, 40, 0, "Smooth", descFor(pSmooth), T.band[2], 1);
+        auto& sm = surf.add(kKnob, pSmooth, 370, ly, 40, 0, "Smooth", descFor(pSmooth), T.accent, 1);
         sm.hint = "Softens harsh S sounds";
-        auto& lv = surf.add(kKnob, pLevel,  590, ly, 40, 0, "Level",  descFor(pLevel),  T.band[2], 1);
+        auto& lv = surf.add(kKnob, pLevel,  590, ly, 40, 0, "Level",  descFor(pLevel),  T.accent, 1);
         lv.hint = "Keeps your loudness on target";
 
         // ---- detailed view ----
@@ -86,11 +88,11 @@ public:
 
         // live tools (detailed)
         const float ty = 664;
-        surf.add(kKnob, pLowCutFreq,  72,  ty, 18, 0, "Low cut",      descFor(pLowCutFreq),  T.band[2], 2);
-        surf.add(kKnob, pGateThresh,  332, ty, 18, 0, "Gate opens at", descFor(pGateThresh), T.band[2], 2);
-        surf.add(kKnob, pGateRelease, 432, ty, 18, 0, "Gate release", descFor(pGateRelease), T.band[2], 2);
-        surf.add(kKnob, pDeessFreq,   552, ty, 18, 0, "S sounds at",  descFor(pDeessFreq),   T.band[2], 2);
-        surf.add(kKnob, pLevelSpeed,  672, ty, 18, 0, "Level speed",  descFor(pLevelSpeed),  T.band[2], 2);
+        surf.add(kKnob, pLowCutFreq,  72,  ty, 18, 0, "Low cut",      descFor(pLowCutFreq),  T.accent, 2);
+        surf.add(kKnob, pGateThresh,  332, ty, 18, 0, "Gate opens at", descFor(pGateThresh), T.accent, 2);
+        surf.add(kKnob, pGateRelease, 432, ty, 18, 0, "Gate release", descFor(pGateRelease), T.accent, 2);
+        surf.add(kKnob, pDeessFreq,   552, ty, 18, 0, "S sounds at",  descFor(pDeessFreq),   T.accent, 2);
+        surf.add(kKnob, pLevelSpeed,  672, ty, 18, 0, "Level speed",  descFor(pLevelSpeed),  T.accent, 2);
 
         for (uint32_t i = 0; i < kParamCount; ++i) {
             const ParamInfo p = getParamInfo(i);
@@ -202,9 +204,9 @@ private:
     void drawSegN(float sx, float sy, float sw, float sh, const char* const* labels, int n, int sel) {
         beginPath(); roundedRect(sx, sy, sw, sh, sh * 0.5f); fillColor(T.wellDeep); fill();
         const float cw = sw / n;
-        beginPath(); roundedRect(sx + 2 + cw * sel, sy + 2, cw - 4, sh - 4, (sh - 4) * 0.5f); fillColor(T.ink); fill();
+        beginPath(); roundedRect(sx + 2 + cw * sel, sy + 2, cw - 4, sh - 4, (sh - 4) * 0.5f); fillColor(T.accent); fill();
         for (int i = 0; i < n; ++i)
-            Surface::text(*this, sx + cw * (i + 0.5f), sy + sh * 0.5f + 1, labels[i], 12, i == sel ? T.white : T.inkSoft, true);
+            Surface::text(*this, sx + cw * (i + 0.5f), sy + sh * 0.5f + 1, labels[i], 12, i == sel ? textOn(T.accent) : T.inkSoft, true);
     }
     void setChoice(uint32_t p, float v) {
         vals[p] = v;
@@ -223,7 +225,7 @@ private:
     void drawLoudness()
     {
         // divider marks the live row
-        beginPath(); moveTo(32, 578.5f); lineTo(690, 578.5f); strokeColor(Color(T.ink, T.plate, 0.85f)); strokeWidth(1.f); stroke();
+        beginPath(); moveTo(32, 578.5f); lineTo(690, 578.5f); strokeColor(Color(T.ink, T.plate, 0.88f)); strokeWidth(1.f); stroke();
 
         Surface::well(*this, 716, 588, 220, 156, 16.f);
         const float tgt = kLevelTargets[std::max(0, std::min(3, (int)std::lround(vals[pLevelTarget])))];
