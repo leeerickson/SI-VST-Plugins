@@ -208,9 +208,6 @@ public:
     }
     static void well(NanoVG& g, float x, float y, float w, float h, float r = 14.f, Color c = T.well) {
         g.beginPath(); g.roundedRect(x, y, w, h, r); g.fillColor(c); g.fill();
-        // inner top shadow line: reads as a recess in the plate
-        g.beginPath(); g.moveTo(x + r, y + 0.75f); g.lineTo(x + w - r, y + 0.75f);
-        g.strokeColor(Color(255, 255, 255, 0.06f)); g.strokeWidth(1.5f); g.stroke();
     }
     // Segmented two-way switch; returns geometry so the UI can hit-test it.
     static void segmented(NanoVG& g, float x, float y, float w, float h, const char* a, const char* b, int sel) {
@@ -228,60 +225,44 @@ private:
     int lastClick = -1;
     uint32_t lastClickTime = 0;
 
+    // Clean knob: thin track arc, coloured value arc, flat disc with a pointer.
+    // Big knobs show their one-line explanation only while you hover them.
     static void drawKnob(NanoVG& g, const Control& c, bool hot) {
         const float PI = 3.14159265f;
         const float a0 = 0.75f * PI, a1 = 2.25f * PI;
         const bool big = c.w >= 30.f;
-        const int nTicks = big ? 41 : 25;
         const float n = toNorm(c.d, c.value);
         const bool bipolar = c.d.min < 0 && c.d.max > 0 && !c.d.log;
         const float zn = bipolar ? toNorm(c.d, 0.f) : 0.f;
-        const float rIn = c.w + (big ? 7.f : 5.f), rOut = c.w + (big ? 15.f : 10.f);
+        const float ra = c.w + (big ? 10.f : 7.f);           // arc radius
+        const float sw = big ? 4.f : 3.f;
 
-        // printed tick ring
-        for (int t = 0; t < nTicks; ++t) {
-            const float tn = t / float(nTicks - 1);
-            const float a = a0 + (a1 - a0) * tn;
-            const bool lit = bipolar ? ((tn >= std::fmin(zn, n) - 1e-4f) && (tn <= std::fmax(zn, n) + 1e-4f))
-                                     : (tn <= n + 1e-4f && n > 0.002f);
-            const bool major = (t % ((nTicks - 1) / 4)) == 0;
-            const float ro = major ? rOut + 3 : rOut;
-            if (lit) {   // neon glow under lit ticks
-                g.beginPath();
-                g.moveTo(c.x + std::cos(a) * rIn, c.y + std::sin(a) * rIn);
-                g.lineTo(c.x + std::cos(a) * ro,  c.y + std::sin(a) * ro);
-                g.strokeColor(Color(c.color, Color(c.color.red * 255, c.color.green * 255, c.color.blue * 255, 0.0f), 0.72f));
-                g.strokeWidth(big ? 7.f : 5.f); g.lineCap(NanoVG::ROUND); g.stroke();
-            }
-            g.beginPath();
-            g.moveTo(c.x + std::cos(a) * rIn, c.y + std::sin(a) * rIn);
-            g.lineTo(c.x + std::cos(a) * ro,  c.y + std::sin(a) * ro);
-            g.strokeColor(lit ? c.color : T.tickOff);
-            g.strokeWidth(big ? 2.6f : 2.0f); g.lineCap(NanoVG::ROUND); g.stroke();
+        g.beginPath(); g.arc(c.x, c.y, ra, a0, a1, NanoVG::CW);
+        g.strokeColor(T.tickOff); g.strokeWidth(sw); g.lineCap(NanoVG::ROUND); g.stroke();
+        const float an = a0 + (a1 - a0) * n, az = a0 + (a1 - a0) * zn;
+        if (std::fabs(an - az) > 0.01f) {
+            g.beginPath(); g.arc(c.x, c.y, ra, std::fmin(an, az), std::fmax(an, az), NanoVG::CW);
+            g.strokeColor(c.color); g.strokeWidth(sw); g.lineCap(NanoVG::ROUND); g.stroke();
         }
-        // ink disc with a soft top highlight
-        g.beginPath(); g.circle(c.x, c.y + (big ? 3.f : 2.f), c.w); g.fillColor(Color(0, 0, 0, 0.35f)); g.fill();   // drop
-        g.beginPath(); g.circle(c.x, c.y, c.w); g.fillColor(T.knob); g.fill();
-        g.beginPath(); g.circle(c.x, c.y - c.w * 0.18f, c.w * 0.78f); g.fillColor(T.knobHi); g.fill();
-        // notch
-        const float an = a0 + (a1 - a0) * n;
+        g.beginPath(); g.circle(c.x, c.y, c.w); g.fillColor(hot ? Color(T.knob, T.ink, 0.06f) : T.knob); g.fill();
         g.beginPath();
-        g.moveTo(c.x + std::cos(an) * c.w * 0.35f, c.y + std::sin(an) * c.w * 0.35f);
-        g.lineTo(c.x + std::cos(an) * c.w * 0.86f, c.y + std::sin(an) * c.w * 0.86f);
-        g.strokeColor(T.white); g.strokeWidth(big ? 4.f : 2.6f); g.lineCap(NanoVG::ROUND); g.stroke();
+        g.moveTo(c.x + std::cos(an) * c.w * 0.30f, c.y + std::sin(an) * c.w * 0.30f);
+        g.lineTo(c.x + std::cos(an) * c.w * 0.82f, c.y + std::sin(an) * c.w * 0.82f);
+        g.strokeColor(T.white); g.strokeWidth(big ? 3.5f : 2.5f); g.lineCap(NanoVG::ROUND); g.stroke();
 
         if (big) {
-            // value lives inside the disc while you touch it, the name below
             if (hot) text(g, c.x, c.y + 1, formatValue(c.d, c.value).c_str(), 14, T.white, true);
-            text(g, c.x, c.y + rOut + 22, c.label.c_str(), 19, T.ink, true);
-            text(g, c.x, c.y + rOut + 42, hot ? formatValue(c.d, c.value).c_str() : c.hint.c_str(), 13, T.inkSoft);
-            if (!c.lo.empty()) {
-                text(g, c.x - rOut + 2, c.y + rOut + 2, c.lo.c_str(), 11, T.inkSoft, false, NanoVG::ALIGN_CENTER | NanoVG::ALIGN_TOP);
-                text(g, c.x + rOut - 2, c.y + rOut + 2, c.hi.c_str(), 11, T.inkSoft, false, NanoVG::ALIGN_CENTER | NanoVG::ALIGN_TOP);
+            text(g, c.x, c.y + ra + 24, c.label.c_str(), 18, T.ink, true);
+            if (hot) {
+                text(g, c.x, c.y + ra + 44, c.hint.c_str(), 12, T.inkSoft);
+                if (!c.lo.empty()) {
+                    text(g, c.x - ra + 4, c.y + ra + 2, c.lo.c_str(), 11, T.inkSoft, false, NanoVG::ALIGN_CENTER | NanoVG::ALIGN_TOP);
+                    text(g, c.x + ra - 4, c.y + ra + 2, c.hi.c_str(), 11, T.inkSoft, false, NanoVG::ALIGN_CENTER | NanoVG::ALIGN_TOP);
+                }
             }
         } else {
-            text(g, c.x, c.y + rOut + 13, c.label.c_str(), 12, T.ink, true);
-            text(g, c.x, c.y + rOut + 28, formatValue(c.d, c.value).c_str(), 12, hot ? T.ink : T.inkSoft);
+            text(g, c.x, c.y + ra + 14, c.label.c_str(), 12, T.ink, true);
+            text(g, c.x, c.y + ra + 29, formatValue(c.d, c.value).c_str(), 12, hot ? T.ink : T.inkSoft);
         }
     }
     static void drawToggle(NanoVG& g, const Control& c, bool hot) {
@@ -293,7 +274,6 @@ private:
         text(g, c.x + tw + 10, c.y + c.h * 0.5f + 1, c.label.c_str(), 14, hot ? T.ink : T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
     }
     static void drawButton(NanoVG& g, const Control& c, bool hot) {
-        g.beginPath(); g.roundedRect(c.x, c.y + 2, c.w, c.h, c.h * 0.5f); g.fillColor(Color(0, 0, 0, 0.30f)); g.fill();
         g.beginPath(); g.roundedRect(c.x, c.y, c.w, c.h, c.h * 0.5f);
         g.fillColor(hot ? Color(c.color, T.white, 0.12f) : c.color); g.fill();
         text(g, c.x + c.w * 0.5f, c.y + c.h * 0.5f + 1, c.label.c_str(), c.h > 34 ? 17 : 14, textOn(c.color), true);
@@ -319,17 +299,13 @@ inline float titleBadge(NanoVG& g, float x, float cy, const char* name, float h 
     const float pad = h * 0.5f, w = r.getWidth() + pad * 2.f, y = cy - h * 0.5f, mid = x + w * 0.5f;
     // the plugin's signature gradient: accent -> mix -> accent2
     const Color orange = T.accent, purple = T.accent2, magenta(T.accent, T.accent2, 0.5f);
-    g.beginPath(); g.roundedRect(x - 3, y - 3, w + 6, h + 6, h * 0.5f + 3); g.fillColor(Color(magenta, T.plate, 0.75f)); g.fill();   // neon halo
     g.scissor(x, y, mid - x + 1.5f, h);   // halves overlap so no seam shows
     g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(x, y, mid, y, orange, magenta)); g.fill();
     g.scissor(mid - 0.5f, y, x + w - mid + 0.5f, h);
     g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(mid, y, x + w, y, magenta, purple)); g.fill();
     g.resetScissor();
-    // light top edge, like the gloss on the logo's camera body
-    g.beginPath(); g.roundedRect(x + 1, y + 1, w - 2, h * 0.5f, h * 0.25f); g.fillColor(Color(255, 255, 255, 0.10f)); g.fill();
     g.fontFace(kFontBold); g.fontSize(h * 0.58f); g.textAlign(NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE);
     const Color tc = textOn(magenta);
-    if (tc.red > 0.5f) { g.fillColor(Color(0, 0, 0, 0.22f)); g.text(x + w * 0.5f, cy + 2, name, nullptr); }
     g.fillColor(tc); g.text(x + w * 0.5f, cy + 1, name, nullptr);
     return w;
 }

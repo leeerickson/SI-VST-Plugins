@@ -178,7 +178,6 @@ private:
     void drawBand()
     {
         Surface::well(*this, kWX, kWY, kWW, kWH, 18.f);
-        Surface::text(*this, kWX + 20, kWY + 22, "Drag the handles to choose where the reverb lives.", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         char wl[32];
         if (wet <= -59.f) std::snprintf(wl, sizeof wl, "Reverb  silent"); else std::snprintf(wl, sizeof wl, "Reverb  %.1f dB", wet);
         Surface::text(*this, kWX + kWW - 20, kWY + 22, wl, 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
@@ -215,10 +214,6 @@ private:
         strokeColor(T.accent); strokeWidth(2.5f); lineJoin(ROUND); stroke();
 
         // plain-language labels for the rolled-off sides
-        const float xl = xAt(vals[mvLowCut]), xh = xAt(vals[mvHighCut]);
-        // anchored to the outer edges, where the band has already fallen to the floor
-        if (xl - kPlotX0 > 150) Surface::text(*this, kPlotX0 + 8, kPlotBot - 10, "Lows rolled off", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        if (kPlotX1 - xh > 150) Surface::text(*this, kPlotX1 - 8, kPlotBot - 10, "Highs rolled off", 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
 
         // handles
         for (int h = 0; h < 2; ++h) {

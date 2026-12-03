@@ -225,7 +225,6 @@ private:
     void drawLoudness()
     {
         // divider marks the live row
-        beginPath(); moveTo(32, 578.5f); lineTo(690, 578.5f); strokeColor(Color(T.ink, T.plate, 0.88f)); strokeWidth(1.f); stroke();
 
         Surface::well(*this, 716, 588, 220, 156, 16.f);
         const float tgt = kLevelTargets[std::max(0, std::min(3, (int)std::lround(vals[pLevelTarget])))];
@@ -237,8 +236,6 @@ private:
         Surface::text(*this, 920, 645, "LUFS", 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
         static const char* labels[4] = { "-14", "-16", "-18", "-23" };
         drawSegN(kTgtX, kTgtY, kTgtW, kTgtH, labels, 4, (int)std::lround(vals[pLevelTarget]));
-        Surface::text(*this, 736, 708, "Target: -14 music streaming,", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::text(*this, 736, 724, "-16 podcasts, -23 broadcast", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     void drawLiveDetail()
@@ -303,8 +300,6 @@ private:
 
             // what compression took away: dashed outline above the shape
             if (pressed > 1.f) {
-                beginPath(); roundedRect(cx - shapeW * 0.5f, baseY - fullH, shapeW, pressed + r, r);
-                strokeColor(Color(T.band[b], T.well, 0.35f)); strokeWidth(1.5f); stroke();
                 // the lid
                 beginPath(); roundedRect(cx - shapeW * 0.5f - 6, baseY - h - 5, shapeW + 12, 4, 2);
                 fillColor(T.ink); fill();
@@ -313,8 +308,6 @@ private:
             fillColor(T.band[b]); fill();
 
             Surface::text(*this, cx, baseY + 17, names[b], 14, T.ink, true);
-            char rng[32]; bandRange(b, rng, sizeof rng);
-            Surface::text(*this, cx, baseY + 33, rng, 11, T.inkSoft);
         }
 
         // output readout, top-right of the stage
@@ -323,16 +316,12 @@ private:
         else std::snprintf(out, sizeof out, "Output  %.1f dB", outLvl);
         Surface::text(*this, kStageX + kStageW - 16, kStageY + 20, out, 12,
                       outLvl > vals[pCeiling] - 0.6f ? T.onAir : T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
-        Surface::text(*this, kStageX + 16, kStageY + 20, "Shape width is stereo width. A lid means it's compressing.", 11,
-                      T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     void drawDetailed()
     {
         Surface::well(*this, 24, 600, 912, 144, 16.f);
-        Surface::text(*this, 40, 618, "Live tools: Clean, Smooth and Level in the simple view set how hard these work.", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::well(*this, 24, 70, 912, 112, 16.f);
-        Surface::text(*this, 32, 206, "Glue, Tone and Width in the simple view scale these settings.", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         static const char* names[4] = { "Lows", "Low mids", "High mids", "Highs" };
         for (int b = 0; b < 4; ++b) {
             const float x = colX(b);

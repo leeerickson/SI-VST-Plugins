@@ -466,7 +466,7 @@ private:
         if (self && spkStatus == MicCapture::kFailed)
             Surface::text(*this, 608, 175, "Can't open", 12, T.onAir, true, ALIGN_RIGHT | ALIGN_MIDDLE);
         else
-            Surface::text(*this, 608, 175, "Start quiet", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+            (void)0;
 
         // step 3 text
         const char* msg = "About 10 seconds. Keep the room quiet.";
@@ -481,7 +481,8 @@ private:
             msg = sm; mc = T.band[2];
         }
         char tmsg[64];
-        if (spots.empty() && status != kStatusMeasuring && status != kStatusNoMic) { std::snprintf(tmsg, sizeof tmsg, "About %.0f seconds. Keep the room quiet.", vals[rMeasureTime] + 1.f); msg = tmsg; }
+        tmsg[0] = 0;
+        if (spots.empty() && status != kStatusMeasuring && status != kStatusNoMic) msg = tmsg;   // nothing to say until something happens
         Surface::text(*this, 662, 186, msg, 12, mc, status != kStatusIdle, ALIGN_LEFT | ALIGN_MIDDLE);
 
         drawChart();
@@ -489,7 +490,6 @@ private:
         // bottom row
         Surface::text(*this, 32, kTgY + kTgH * 0.5f + 1, "Target", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
         drawTargetPicker();
-        Surface::text(*this, 32, 540, "Bypass Room EQ when you export a mix.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         if (!exportMsg.empty())
             Surface::text(*this, 32, 562, exportMsg.c_str(), 12, msgIsHint ? T.ink : (exportOk ? T.band[2] : T.onAir), true, ALIGN_LEFT | ALIGN_MIDDLE);
     }
@@ -593,9 +593,7 @@ private:
         const bool measuring = status == kStatusMeasuring;
         const bool show = haveMeasurement || anyCorrection();
         if (!show && !measuring) {
-            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f - 14, "Your room will show up here", 17, Color(235, 239, 247), true);
-            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f + 10,
-                          "After measuring you'll see what your speakers and room do to the sound, and the fix.", 13, scrText());
+            Surface::text(*this, kChX + kChW * 0.5f, kChY + kChH * 0.5f, "Your room will show up here", 17, Color(235, 239, 247), true);
         }
 
         if (show) {
@@ -715,7 +713,6 @@ private:
                 Surface::text(*this, 842, 134, line, 11, calName.empty() ? T.inkSoft : T.band[2], !calName.empty());
             }
         }
-        Surface::text(*this, 44, 228, "Correction per band. Drag to adjust; double-click a band to zero it.", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
 
         const float x0 = kEqX - 16, x1 = kEqX + (kRoomBands - 1) * kEqStep + 16;
         auto ydb = [](float db) { return kEqY + kEqH * (1.f - (db + 24.f) / 36.f); };
@@ -737,7 +734,6 @@ private:
             char lbl[12]; roomFreqLabel(k, lbl, sizeof lbl);
             Surface::text(*this, xx, kEqY + kEqH + (k % 2 ? 36 : 22), lbl, 10, T.inkSoft);
         }
-        Surface::text(*this, 916, 228, "Shaded bands are outside your speakers' range.", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
     }
 
     void buttonPressed(uint32_t id)
