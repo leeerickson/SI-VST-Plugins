@@ -517,10 +517,10 @@ private:
     static float dy(float db) { return kChY + 30 + (kChH - 66) * (1.f - (db + 15.f) / 30.f); }
 
     // ---- analyzer screen colours ----
-    static Color scrTop()   { return Color(24, 31, 47); }
-    static Color scrBot()   { return Color(11, 15, 24); }
-    static Color scrGrid()  { return Color(255, 255, 255, 0.055f); }
-    static Color scrText()  { return Color(150, 160, 182); }
+    static Color scrTop()   { return Color(46, 43, 88); }     // in step with the lighter theme
+    static Color scrBot()   { return Color(30, 28, 60); }
+    static Color scrGrid()  { return Color(255, 255, 255, 0.09f); }
+    static Color scrText()  { return Color(190, 186, 226); }
     static Color hot()      { return Color(255, 146, 64); }     // room too loud
     static Color cold()     { return Color(140, 112, 255); }    // room too quiet
     static Color corrCol()  { return Color(92, 150, 255); }
@@ -560,7 +560,7 @@ private:
     {
         const float x0 = fx(20), x1 = fx(20000), y0 = dy(15), y1 = dy(-15), zy = dy(0);
         // the screen: dark glass set into the plate, with a light lip around it
-        beginPath(); roundedRect(kChX - 1, kChY - 1, kChW + 2, kChH + 2, 19); fillColor(Color(255, 255, 255, 0.55f)); fill();
+        beginPath(); roundedRect(kChX - 1, kChY - 1, kChW + 2, kChH + 2, 19); fillColor(Color(255, 255, 255, 0.18f)); fill();
         beginPath(); roundedRect(kChX, kChY, kChW, kChH, 18);
         fillPaint(linearGradient(0, kChY, 0, kChY + kChH, scrTop(), scrBot())); fill();
         beginPath(); roundedRect(kChX, kChY, kChW, kChH, 18);

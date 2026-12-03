@@ -16,20 +16,20 @@ namespace uikit {
 using DGL_NAMESPACE::Color;
 using DGL_NAMESPACE::NanoVG;
 
-// StreamingIdiot dark theme: deep indigo night with neon accents taken from the logo.
+// StreamingIdiot dark theme: indigo night with neon accents taken from the logo.
 // Each plugin sets its own signature colour (accent / accent2) before building its controls.
 struct Theme {
-    Color plate   { 20, 18, 43 };      // background
-    Color well    { 32, 29, 64 };      // panels
-    Color wellDeep{ 46, 42, 88 };      // inset tracks, quiet controls
+    Color plate   { 40, 37, 76 };      // background
+    Color well    { 55, 51, 102 };     // panels
+    Color wellDeep{ 70, 65, 126 };     // inset tracks, quiet controls
     Color ink     { 241, 238, 255 };   // text
-    Color inkSoft { 156, 151, 194 };   // secondary text
-    Color tickOff { 255, 255, 255, 0.13f };
+    Color inkSoft { 190, 186, 226 };   // secondary text
+    Color tickOff { 255, 255, 255, 0.20f };
     Color onAir   { 255, 77, 106 };    // anything live / warning
-    Color knob    { 54, 49, 104 };     // knob bodies
+    Color knob    { 80, 73, 146 };     // knob bodies
     Color knobHi  { 255, 255, 255, 0.08f };
     Color white   { 255, 255, 255 };
-    Color quiet   { 66, 60, 122 };     // secondary buttons
+    Color quiet   { 88, 81, 158 };     // secondary buttons
     // band colours, low -> high (neon versions of the logo palette)
     Color band[4] = { Color(178, 102, 255), Color(77, 124, 255), Color(34, 211, 176), Color(255, 194, 61) };
     // per-plugin signature colour (defaults: logo orange -> magenta)
