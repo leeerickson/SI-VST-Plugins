@@ -110,9 +110,17 @@ inline float fromNorm(const Desc& d, float n) {
     return d.min + n * (d.max - d.min);
 }
 
+// a UI can point this at a list of names for knobs whose unit is "enum" (value = index)
+static const char* const* gEnumNames = nullptr;
+static int gEnumCount = 0;
+
 inline std::string formatValue(const Desc& d, float v) {
     char buf[32];
     const std::string u = d.unit ? d.unit : "";
+    if (u == "enum" && gEnumNames) {
+        const int i = (int)std::lround(v);
+        return gEnumNames[i < 0 ? 0 : (i >= gEnumCount ? gEnumCount - 1 : i)];
+    }
     if (u == "Hz")       { if (v >= 1000.f) std::snprintf(buf, sizeof buf, "%.1f kHz", v / 1000.f); else std::snprintf(buf, sizeof buf, "%.0f Hz", v); }
     else if (u == "ms")  { if (v < 10.f) std::snprintf(buf, sizeof buf, "%.1f ms", v); else std::snprintf(buf, sizeof buf, "%.0f ms", v); }
     else if (u == "dB")  std::snprintf(buf, sizeof buf, "%+.1f dB", v);

@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Three audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Five audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Audio Fixer
 
@@ -82,6 +82,32 @@ A simple reverb that stays out of the lows and highs, so it adds space without m
 
 Under the hood: pre-delay, then the band filter, input diffusion, an 8-line feedback delay network, and the band filter again (24 dB/octave outside the band overall), followed by stereo width and an equal-power mix.
 
+## Voice Studio
+
+A complete vocal chain in one plugin. The interface is the chain itself: eight stages in signal order, each with its knob and a live readout. A stage at zero is bypassed and goes dim.
+
+1. **Clean:** removes hiss, fans, hum and room noise with RNNoise (a small neural-network noise suppressor), then gates what is left between words. The same knob also turns on a rumble cut (90 Hz) and a pop control that ducks the low end when a "p" or "b" hits. The tile shows how much noise is coming off and lights a voice lamp when it hears speech.
+2. **De-ess:** softens sharp S and T sounds.
+3. **Compress:** one knob for smooth vocal leveling with automatic make-up gain.
+4. **Warmth:** gentle tube-style saturation.
+5. **Tone:** Body (low shelf), Presence (4 kHz) and Air (11 kHz shelf), each +/-6 dB.
+6. **Width:** turns a mono voice into stereo with two moving short delays added as side signal only, so the mono sum stays identical.
+7. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
+8. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
+
+**Detailed** view adds Low Cut, the S frequency, compressor Attack/Release, reverb Length/Pre-delay and the output Ceiling. Input and Output gain and meters sit at the bottom, with a peak limiter on the output.
+
+Voice Studio runs 10 ms (480 samples) behind because RNNoise works in 10 ms frames; it reports this latency to the DAW so tracks stay aligned. RNNoise is tuned for 48 kHz sessions; it still works at 44.1 kHz, a little less precisely.
+
+## Mid Echo
+
+A tempo-synced echo that lives in the middle, so repeats never muddy the low end or add hiss.
+
+- **The echo band** works like Mid Verb's band window: drag the low and high handles (300 Hz and 4 kHz by default). The repeats are filtered on the way in and again inside the feedback loop, so each one gets a little thinner and darker, like tape.
+- **The echo map** shows every repeat at its real time and level. With **Ping-Pong** on, left repeats sit above the line and right repeats below it.
+- **Tempo Sync** locks the time to your DAW's tempo (1/16 to 1 bar, including dotted and triplet values). Turn it off to set the time in milliseconds.
+- **Mix:** how loud the echoes are. **Feedback:** how many repeats. **Wobble:** tape-style drift in pitch. **Duck:** echoes step back while you are talking or playing, and come forward in the gaps.
+
 ## Building
 
 ```bash
@@ -92,7 +118,7 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple). UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`).
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold). UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
 
 Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
 
