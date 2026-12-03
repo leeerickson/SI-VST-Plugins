@@ -251,6 +251,36 @@ public:
         g.beginPath(); g.roundedRect(x + 0.5f, y + 0.5f, w - 1, h - 1, r);
         g.strokePaint(g.linearGradient(x, y, x, y + h, Color(255, 255, 255, 0.16f), Color(0, 0, 0, 0.30f)));
         g.strokeWidth(1.f); g.stroke();
+        cornerSheen(g, x, y, w, h, r);
+    }
+    // Metal sheen on a panel's top-left corner: light catching a machined edge. A bright line
+    // follows the corner's curve and fades out along the top and left edges, over a soft glow.
+    static void cornerSheen(NanoVG& g, float x, float y, float w, float h, float r) {
+        const float cx = x + r, cy = y + r;
+        const float runTop = std::fmin(w * 0.42f, 210.f), runSide = std::fmin(h * 0.36f, 130.f);
+        // soft glow tucked into the corner
+        g.save(); g.intersectScissor(x, y, w, h);
+        g.beginPath(); g.rect(x, y, runTop + r, runSide + r);
+        g.fillPaint(g.radialGradient(x + r * 0.45f, y + r * 0.45f, 0.f, r * 3.4f, Color(255, 255, 255, 0.20f), Color(255, 255, 255, 0.f))); g.fill();
+        g.restore();
+        // the bright edge: corner arc at full strength, tails fading along each edge
+        g.lineCap(NanoVG::ROUND);
+        for (int pass = 0; pass < 2; ++pass) {
+            const float sw = pass == 0 ? 4.5f : 1.6f, a = pass == 0 ? 0.30f : 1.0f, in = 0.6f + sw * 0.5f;
+            g.beginPath(); g.arc(cx, cy, r - in, 3.14159f * 1.08f, 3.14159f * 1.42f, NanoVG::CW);
+            g.strokeColor(Color(255, 255, 255, a)); g.strokeWidth(sw); g.stroke();
+            g.beginPath(); g.moveTo(cx, y + in); g.lineTo(cx + runTop, y + in);
+            g.strokePaint(g.linearGradient(cx, y, cx + runTop, y, Color(255, 255, 255, a), Color(255, 255, 255, 0.f)));
+            g.strokeWidth(sw); g.stroke();
+            g.beginPath(); g.moveTo(x + in, cy); g.lineTo(x + in, cy + runSide);
+            g.strokePaint(g.linearGradient(x, cy, x, cy + runSide, Color(255, 255, 255, a * 0.7f), Color(255, 255, 255, 0.f)));
+            g.strokeWidth(sw); g.stroke();
+            // join the arc to both tails
+            g.beginPath(); g.arc(cx, cy, r - in, 3.14159f * 1.42f, 3.14159f * 1.5f, NanoVG::CW);
+            g.strokeColor(Color(255, 255, 255, a)); g.strokeWidth(sw); g.stroke();
+            g.beginPath(); g.arc(cx, cy, r - in, 3.14159f * 1.0f, 3.14159f * 1.08f, NanoVG::CW);
+            g.strokeColor(Color(255, 255, 255, a * 0.85f)); g.strokeWidth(sw); g.stroke();
+        }
     }
     // Inset (carved) area: for tracks and pickers
     static void inset(NanoVG& g, float x, float y, float w, float h, float r, Color c = T.wellDeep) {
