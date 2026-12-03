@@ -25,6 +25,7 @@ enum RoomParamId : uint32_t {
     rMicLevel,
     rMeasuredBase,                   // 32 measured correction values
     rDevStatus = rMeasuredBase + kRoomBands,   // mic device: 0 sidechain, 1 running, 2 failed
+    rTarget,                         // target curve: 0 flat, 1 natural, 2 warm
     kRoomParamCount
 };
 
@@ -61,12 +62,13 @@ inline RoomParamInfo getRoomParamInfo(uint32_t i)
         set(nm, sym, "dB", -24.f, 12.f, 0.f);
         return p;
     }
-    if (i >= (uint32_t)rMeasuredBase && i < (uint32_t)kRoomParamCount) {
+    if (i >= (uint32_t)rMeasuredBase && i < (uint32_t)rDevStatus) {
         const int k = (int)(i - rMeasuredBase);
         char lbl[16]; roomFreqLabel(k, lbl, sizeof(lbl));
         char nm[32], sym[24];
+        // what the mic heard at the last measurement, 0 dB = the 100 Hz - 10 kHz average
         std::snprintf(nm, sizeof(nm), "Measured %s Hz", lbl); std::snprintf(sym, sizeof(sym), "meas%02d", k + 1);
-        set(nm, sym, "dB", -24.f, 12.f, 0.f, false, true);
+        set(nm, sym, "dB", -40.f, 40.f, 0.f, false, true);
         return p;
     }
     switch (i) {
@@ -85,6 +87,7 @@ inline RoomParamInfo getRoomParamInfo(uint32_t i)
     case rProgress:    set("Progress",     "progress",  "",     0.f,   1.f,     0.f, false, true); break;
     case rMicLevel:    set("Mic Level",    "miclvl",    "dB", -90.f,   0.f,   -90.f, false, true); break;
     case rDevStatus:   set("Mic Device",   "micdev",    "",     0.f,   2.f,     0.f, false, true, true); break;
+    case rTarget:      set("Target",       "target",    "",     0.f,   2.f,     0.f, false, false, true); break;
     default:           set("?", "unknown", "", 0.f, 1.f, 0.f); break;
     }
     return p;

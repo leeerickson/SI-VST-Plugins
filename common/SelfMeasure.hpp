@@ -38,7 +38,7 @@ public:
     int   status() const;
     float progress() const;
     float micLevel() const;
-    void  getMeasured(float* out) const;
+    void  getMeasured(float* out) const;   // what the mic heard (normalised dB per band)
     int   micStatus() const;
     int   speakerStatus() const;
 

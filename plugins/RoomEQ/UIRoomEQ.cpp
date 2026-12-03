@@ -8,6 +8,7 @@
 #include "MicCapture.hpp"
 #include "SelfMeasure.hpp"
 #include "EqApoExport.hpp"
+#include "RoomMeasure.hpp"
 #include <fstream>
 #include <sys/stat.h>
 #include <sstream>
@@ -16,12 +17,14 @@ START_NAMESPACE_DISTRHO
 
 using namespace uikit;
 
+static constexpr int kHidden = 99;   // a page that never shows
+
 static Desc roomDesc(uint32_t i) {
     const RoomParamInfo p = getRoomParamInfo(i);
     return { p.min, p.max, p.def, false, p.toggle, i == rMaxCut ? "dB-" : p.unit };
 }
 
-enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003, kBtnExportApo = 1004 };
+enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003, kBtnExportApo = 1004, kBtnAddSpot = 1005 };
 
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 // mic picker (step 1) and its pop-up list
@@ -29,6 +32,8 @@ static constexpr float kPickY = 124, kPickW = 256, kPickH = 32, kItemH = 30, kLi
 static constexpr float kMicPickX = 44, kSpkPickX = 352;
 // simple-view chart
 static constexpr float kChX = 24, kChY = 216, kChW = 912, kChH = 262;
+// target picker (simple view, bottom left)
+static constexpr float kTgX = 92, kTgY = 488, kTgW = 270, kTgH = 30;
 // detailed-view sliders
 static constexpr float kEqX = 74.f, kEqStep = 27.4f, kEqY = 250.f, kEqH = 270.f;
 
@@ -54,6 +59,7 @@ public:
         // ---- simple view ----
         surf.add(kToggle, rTestNoise, 352, 162, 200, 26, "Play test noise", roomDesc(rTestNoise), T.onAir, 1);
         surf.add(kButton, kBtnMeasure, 662, 132, 250, 42, "Measure my room", roomDesc(rMeasure), T.ink, 1);
+        surf.add(kButton, kBtnAddSpot, 806, 90, 112, 26, "+ Add a spot", roomDesc(rMeasure), T.band[1], kHidden);
         surf.add(kKnob, rAmount,     420, 532, 22, 0, "Strength", roomDesc(rAmount), T.band[1], 1);
         surf.add(kKnob, rOutputTrim, 540, 532, 22, 0, "Output",   roomDesc(rOutputTrim), T.ink, 1);
         surf.add(kButton, kBtnExportApo, 788, 514, 148, 32, "Use in all of Windows", roomDesc(rEqOn), T.ink, 1);
@@ -107,6 +113,13 @@ protected:
     {
         if (std::strcmp(key, "mic_device") == 0) { micDevice = value ? value : ""; repaint(); return; }
         if (std::strcmp(key, "out_device") == 0) { outDevice = value ? value : ""; repaint(); return; }
+        if (std::strcmp(key, "room_meas") == 0) {
+            spots = afx::roommeas::decode(value);
+            avgMeas = afx::roommeas::average(spots);
+            haveMeasurement = !spots.empty();
+            updateAddSpot();
+            repaint(); return;
+        }
         if (std::strcmp(key, "mic_cal") != 0) return;
         std::string name; float v[kRoomBands];
         calName = miccal::decode(value, name, v) ? name : std::string();
@@ -149,14 +162,13 @@ protected:
         // give the measured values a moment to arrive after the status flips, then apply them
         if (pendingApply && ++idleTicks >= 4) {
             pendingApply = false;
-            haveMeasurement = true;
-            for (int k = 0; k < kRoomBands; ++k) {
-                editParameter(rBandBase + k, true);
-                setParameterValue(rBandBase + k, measured[k]);
-                editParameter(rBandBase + k, false);
-                surf.setValue(rBandBase + k, measured[k]);
-                vals[rBandBase + k] = measured[k];
-            }
+            afx::roommeas::Bands b;
+            for (int k = 0; k < kRoomBands; ++k) b[k] = measured[k];
+            if (!addingSpot) spots.clear();
+            if ((int)spots.size() < afx::roommeas::kMaxSpots) spots.push_back(b);
+            addingSpot = false;
+            setState("room_meas", afx::roommeas::encode(spots).c_str());
+            applyFromSpots();
             if (!selfMode()) setParameterValue(rMeasure, 0.f);
             repaint();
         }
@@ -197,6 +209,10 @@ protected:
                 lists[1] = SpeakerOutput::listDevices(); openPicker = 1; repaint(); return true;
             }
         }
+        if (surf.page == 1 && ev.press && ev.button == 1 && x >= kTgX && x <= kTgX + kTgW && y >= kTgY && y <= kTgY + kTgH) {
+            setTarget(std::min(2, (int)((x - kTgX) / (kTgW / 3.0))));
+            return true;
+        }
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
             repaint(); return true;
@@ -233,6 +249,9 @@ private:
     float vals[kRoomParamCount] = {};
     float measured[kRoomBands] = {};
     bool haveMeasurement = false, pendingApply = false;
+    std::vector<afx::roommeas::Bands> spots;   // one per measured spot, saved with the project
+    afx::roommeas::Bands avgMeas{};            // their power average
+    bool addingSpot = false;                   // the running measurement adds a spot instead of starting over
     int status = kStatusIdle, idleTicks = 0;
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
@@ -252,13 +271,52 @@ private:
     }
     bool selfMode() { SelfMeasure* m = sm(); return m && !micDevice.empty() && m->active(); }
 
+    // Fit the correction to the averaged spots and the chosen target, and set the 32 sliders
+    void applyFromSpots()
+    {
+        if (spots.empty()) return;
+        avgMeas = afx::roommeas::average(spots);
+        afx::roommeas::Settings st;
+        st.lowLimit = vals[rLowLimit]; st.highLimit = vals[rHighLimit];
+        st.maxBoost = vals[rMaxBoost]; st.maxCut = vals[rMaxCut];
+        st.target = (int)std::lround(vals[rTarget]);
+        float g[kRoomBands];
+        afx::roommeas::computeCorrection(avgMeas, st, g);
+        for (int k = 0; k < kRoomBands; ++k) {
+            editParameter(rBandBase + k, true);
+            setParameterValue(rBandBase + k, g[k]);
+            editParameter(rBandBase + k, false);
+            surf.setValue(rBandBase + k, g[k]);
+            vals[rBandBase + k] = g[k];
+        }
+        haveMeasurement = true;
+        setStatus(status);   // refresh the button labels
+    }
+
+    void updateAddSpot()
+    {
+        if (Control* b = surf.findButton(kBtnAddSpot))
+            b->page = (!spots.empty() && (int)spots.size() < afx::roommeas::kMaxSpots && status != kStatusMeasuring) ? 1 : kHidden;
+    }
+
+    void setTarget(int t)
+    {
+        if (t == (int)std::lround(vals[rTarget])) return;
+        vals[rTarget] = (float)t;
+        editParameter(rTarget, true); setParameterValue(rTarget, (float)t); editParameter(rTarget, false);
+        if (!spots.empty()) applyFromSpots();
+        else if (anyCorrection()) { exportMsg = "Measure again to use the new target."; exportOk = false; }
+        repaint();
+    }
+
     void setStatus(int st)
     {
         status = st;
         if (Control* b = surf.findButton(kBtnMeasure)) {
-            b->label = st == kStatusMeasuring ? "Stop" : (st == kStatusDone ? "Measure again" : "Measure my room");
+            b->label = st == kStatusMeasuring ? "Stop" : (!spots.empty() ? "Start over" : "Measure my room");
             b->color = st == kStatusMeasuring ? T.onAir : T.ink;
         }
+        updateAddSpot();
     }
 
     static float pickerX(int k) { return k == 0 ? kMicPickX : kSpkPickX; }
@@ -372,19 +430,37 @@ private:
         const char* msg = "About 10 seconds. Keep the room quiet.";
         Color mc = T.inkSoft;
         if (status == kStatusMeasuring) { msg = "Listening... keep the room quiet."; mc = T.onAir; }
-        else if (status == kStatusDone) { msg = "Done. Your correction is on."; mc = T.band[2]; }
         else if (status == kStatusNoMic) { msg = "Couldn't hear the mic. Check step 1."; mc = T.onAir; }
+        else if (!spots.empty()) {
+            static char sm[80];
+            if (spots.size() <= 1) std::snprintf(sm, sizeof sm, "Done. Move the mic a little and add a spot.");
+            else if ((int)spots.size() < afx::roommeas::kMaxSpots) std::snprintf(sm, sizeof sm, "%d spots averaged. Add more for a smoother fix.", (int)spots.size());
+            else std::snprintf(sm, sizeof sm, "%d spots averaged. That's plenty.", (int)spots.size());
+            msg = sm; mc = T.band[2];
+        }
         char tmsg[64];
-        if (status == kStatusIdle) { std::snprintf(tmsg, sizeof tmsg, "About %.0f seconds. Keep the room quiet.", vals[rMeasureTime] + 1.f); msg = tmsg; }
+        if (spots.empty() && status != kStatusMeasuring && status != kStatusNoMic) { std::snprintf(tmsg, sizeof tmsg, "About %.0f seconds. Keep the room quiet.", vals[rMeasureTime] + 1.f); msg = tmsg; }
         Surface::text(*this, 662, 186, msg, 12, mc, status != kStatusIdle, ALIGN_LEFT | ALIGN_MIDDLE);
 
         drawChart();
 
         // bottom row
-        Surface::text(*this, 32, 520, "Strength scales the whole correction.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::text(*this, 32, 538, "Bypass Room EQ when you export a mix.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, 32, kTgY + kTgH * 0.5f + 1, "Target", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawTargetPicker();
+        Surface::text(*this, 32, 540, "Bypass Room EQ when you export a mix.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         if (!exportMsg.empty())
-            Surface::text(*this, 32, 558, exportMsg.c_str(), 12, exportOk ? T.band[2] : T.onAir, true, ALIGN_LEFT | ALIGN_MIDDLE);
+            Surface::text(*this, 32, 562, exportMsg.c_str(), 12, exportOk ? T.band[2] : T.onAir, true, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    void drawTargetPicker()
+    {
+        static const char* names[3] = { "Flat", "Natural", "Warm" };
+        const int sel = (int)std::lround(vals[rTarget]);
+        const float sw = kTgW / 3.f;
+        beginPath(); roundedRect(kTgX, kTgY, kTgW, kTgH, kTgH * 0.5f); fillColor(T.well); fill();
+        beginPath(); roundedRect(kTgX + 2 + sel * sw, kTgY + 2, sw - 4, kTgH - 4, (kTgH - 4) * 0.5f); fillColor(T.ink); fill();
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kTgX + sw * (i + 0.5f), kTgY + kTgH * 0.5f + 1, names[i], 13, i == sel ? T.white : T.inkSoft, true);
     }
 
     void drawMeasureProgress()
@@ -421,25 +497,48 @@ private:
                           "After measuring you'll see what your speakers and room do to the sound, and the fix.", 13, T.inkSoft);
             return;
         }
-        // "your room" = inverse of the correction, as a filled shape around 0 dB
+        // "your room": what the mic heard (averaged over the spots). Projects saved before
+        // measurements were kept only have the correction, so fall back to its inverse.
+        const bool real = !spots.empty();
+        float room[kRoomBands];
+        for (int k = 0; k < kRoomBands; ++k)
+            room[k] = std::fmax(-15.f, std::fmin(15.f, real ? avgMeas[k] : -vals[rBandBase + k]));
         const float amt = vals[rEqOn] > 0.5f ? vals[rAmount] * 0.01f : 0.f;
         beginPath();
         moveTo(fx(roomBandFreq(0)), dy(0));
-        for (int k = 0; k < kRoomBands; ++k) lineTo(fx(roomBandFreq(k)), dy(-vals[rBandBase + k]));
+        for (int k = 0; k < kRoomBands; ++k) lineTo(fx(roomBandFreq(k)), dy(room[k]));
         lineTo(fx(roomBandFreq(kRoomBands - 1)), dy(0));
         closePath();
         fillColor(Color(T.ink, T.well, 0.80f)); fill();
         beginPath();
         for (int k = 0; k < kRoomBands; ++k) {
-            const float x = fx(roomBandFreq(k)), y = dy(-vals[rBandBase + k]);
+            const float x = fx(roomBandFreq(k)), y = dy(room[k]);
             if (k == 0) moveTo(x, y); else lineTo(x, y);
         }
         strokeColor(Color(T.ink, T.well, 0.45f)); strokeWidth(1.5f); stroke();
-        // correction curve
+        // target curve (only when it isn't flat), dashed
+        const int tg = (int)std::lround(vals[rTarget]);
+        if (tg != afx::roommeas::kTargetFlat) {
+            double t[kRoomBands];
+            for (int k = 0; k < kRoomBands; ++k) t[k] = afx::roommeas::targetDb(tg, roomBandFreq(k));
+            const double ta = afx::roommeas::refAverage(t);
+            for (int i = 0; i < 120; i += 2) {
+                const double f0 = 20.0 * std::pow(1000.0, i / 120.0), f1 = 20.0 * std::pow(1000.0, (i + 1) / 120.0);
+                beginPath();
+                moveTo(fx(f0), dy((float)(afx::roommeas::targetDb(tg, f0) - ta)));
+                lineTo(fx(f1), dy((float)(afx::roommeas::targetDb(tg, f1) - ta)));
+                strokeColor(T.ink); strokeWidth(1.5f); stroke();
+            }
+        }
+        // correction curve: what the 32 filters add up to (neighbouring bands overlap,
+        // so this is deeper than any single slider)
+        float g[kRoomBands];
+        for (int k = 0; k < kRoomBands; ++k) g[k] = vals[rBandBase + k] * amt;
         beginPath();
-        for (int k = 0; k < kRoomBands; ++k) {
-            const float x = fx(roomBandFreq(k)), y = dy(vals[rBandBase + k] * amt);
-            if (k == 0) moveTo(x, y); else lineTo(x, y);
+        for (int i = 0; i <= 120; ++i) {
+            const double f = 20.0 * std::pow(1000.0, i / 120.0);
+            const float x = fx(f), y = dy(std::fmax(-15.f, std::fmin(15.f, (float)afx::roommeas::eqResponseDb(g, f))));
+            if (i == 0) moveTo(x, y); else lineTo(x, y);
         }
         strokeColor(T.band[1]); strokeWidth(3.f); lineJoin(ROUND); stroke();
 
@@ -448,6 +547,14 @@ private:
         Surface::text(*this, kChX + 88, kChY + 22, "Your room", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
         beginPath(); roundedRect(kChX + 170, kChY + 19, 18, 5, 2); fillColor(T.band[1]); fill();
         Surface::text(*this, kChX + 194, kChY + 22, amt > 0.f ? "Correction" : "Correction (off)", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (tg != afx::roommeas::kTargetFlat) {
+            for (int i = 0; i < 3; ++i) { beginPath(); moveTo(kChX + 310 + i * 7, kChY + 22); lineTo(kChX + 314 + i * 7, kChY + 22); strokeColor(T.ink); strokeWidth(1.5f); stroke(); }
+            Surface::text(*this, kChX + 336, kChY + 22, "Target", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        if (real && spots.size() > 1) {
+            char b[32]; std::snprintf(b, sizeof b, "Average of %d spots", (int)spots.size());
+            Surface::text(*this, kChX + kChW - 24, kChY + 22, b, 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
     }
 
     // ---------- detailed view ----------
@@ -495,14 +602,22 @@ private:
             SelfMeasure* m = sm();
             if (status == kStatusMeasuring) { m->cancelMeasure(); return; }
             m->setTestNoise(false); surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f;
+            addingSpot = false;
             m->requestMeasure();
             repaint(); return;
         }
         if (id == kBtnMeasure) {
             if (status == kStatusMeasuring) { setParameterValue(rMeasure, 0.f); return; }
             if (vals[rTestNoise] > 0.5f) { surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f; setParameterValue(rTestNoise, 0.f); }
+            addingSpot = false;
             setParameterValue(rMeasure, 0.f);   // fresh 0 -> 1 edge
             setParameterValue(rMeasure, 1.f);
+        } else if (id == kBtnAddSpot) {
+            if (status == kStatusMeasuring) return;
+            if (vals[rTestNoise] > 0.5f) { surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f; setParameterValue(rTestNoise, 0.f); }
+            if (selfMode()) { sm()->setTestNoise(false); sm()->requestMeasure(); }
+            else { setParameterValue(rMeasure, 0.f); setParameterValue(rMeasure, 1.f); }
+            addingSpot = true;   // set after the request: the "Stop/Start over" path clears it
         } else if (id == kBtnLoadCal) {
             DISTRHO_NAMESPACE::FileBrowserOptions opts;
             opts.title = "Choose your mic calibration file (.txt)";
@@ -528,6 +643,9 @@ private:
                 vals[rBandBase + k] = 0.f;
             }
             haveMeasurement = false;
+            spots.clear(); avgMeas = {};
+            setState("room_meas", "");
+            setStatus(status);
         }
         repaint();
     }

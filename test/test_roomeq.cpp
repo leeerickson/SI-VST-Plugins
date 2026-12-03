@@ -218,6 +218,62 @@ int main() {
               "APO number formatting (1 = ok)", 1);
     }
 
+    // Multi-spot averaging, target curves, saved measurements
+    {
+        using namespace afx::roommeas;
+        // two spots: same speaker, but a deep 100 Hz null that only exists at spot A
+        Bands a{}, b{};
+        for (int k = 0; k < kRoomBands; ++k) { a[k] = b[k] = 0.f; }
+        const int k100 = 9;    // 95 Hz band
+        a[k100] = -15.f; b[k100] = 0.f;
+        const Bands avg = average({ a, b });
+        // power average: the null mostly fills in (-15 and 0 dB -> about -2.7 dB before re-normalising)
+        check(avg[k100] > -4.0f && avg[k100] < -1.5f, "Power average fills one spot's null (dB at 95 Hz)", avg[k100]);
+
+        Settings st; st.maxBoost = 6; st.maxCut = 12;
+        float gOne[kRoomBands], gAvg[kRoomBands];
+        computeCorrection(a, st, gOne); computeCorrection(avg, st, gAvg);
+        RoomEqEngine e; e.setSampleRate(48000.0);
+        const double boostOne = e.eqResponseDb(gOne, k100), boostAvg = e.eqResponseDb(gAvg, k100);
+        check(boostAvg < boostOne - 2.0, "Averaged spots ask for less boost into a null (dB less)", boostOne - boostAvg);
+
+        // targets: on a flat room, Natural adds bass and tilts the highs down
+        Bands flat{};
+        st.target = kTargetNatural;
+        float gNat[kRoomBands]; computeCorrection(flat, st, gNat);
+        const int k50 = 6, k1k = 18, k12k = 29;   // 76 Hz, 1.1 kHz, 12.8 kHz
+        const double lowMinusMid = e.eqResponseDb(gNat, k50) - e.eqResponseDb(gNat, k1k);
+        const double highMinusMid = e.eqResponseDb(gNat, k12k) - e.eqResponseDb(gNat, k1k);
+        check(lowMinusMid > 1.0 && lowMinusMid < 3.0, "Natural target: 76 Hz above mids (dB)", lowMinusMid);
+        check(highMinusMid < -2.0 && highMinusMid > -4.5, "Natural target: 12.8k below mids (dB)", highMinusMid);
+        st.target = kTargetWarm;
+        float gWarm[kRoomBands]; computeCorrection(flat, st, gWarm);
+        check(e.eqResponseDb(gWarm, k50) - e.eqResponseDb(gWarm, k1k) > lowMinusMid + 1.0, "Warm target has more bass than Natural (1 = ok)", 1);
+        st.target = kTargetFlat;
+        float gFlat[kRoomBands]; computeCorrection(flat, st, gFlat);
+        double maxFlat = 0; for (int k = 0; k < kRoomBands; ++k) maxFlat = std::max(maxFlat, (double)std::fabs(gFlat[k]));
+        check(maxFlat < 0.05, "Flat target on a flat room = no correction (max dB)", maxFlat);
+
+        // saved measurements round-trip, under a comma-decimal locale too
+        Bands c{}; for (int k = 0; k < kRoomBands; ++k) c[k] = (float)((k % 7) - 3) * 1.37f;
+        std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
+        const std::string enc = encode({ a, c });
+        const auto dec = decode(enc.c_str());
+        std::setlocale(LC_NUMERIC, "C");
+        double err = dec.size() == 2 ? 0.0 : 99.0;
+        for (size_t i = 0; i < dec.size(); ++i)
+            for (int k = 0; k < kRoomBands; ++k) err = std::max(err, (double)std::fabs(dec[i][k] - (i ? c[k] : a[k])));
+        check(err <= 0.051, "Saved spots round-trip (max dB error)", err);
+        check(decode("").empty() && decode("junk").empty() && decode("1|1,2").empty(), "Bad saved data is ignored (1 = ok)", 1);
+
+        // the engine reports what the mic heard: FakeRoom's 80 Hz boom shows up as a peak
+        RoomEqEngine m; m.setSampleRate(FS); m.setParam(rMeasureTime, 6.f);
+        FakeRoom room; float corr[kRoomBands];
+        measure(m, &room, corr);
+        const int k80 = 6;   // 76 Hz band
+        check(m.raw[k80] > 4.0f && m.raw[k80] < 9.0f, "Engine raw measurement shows the 80 Hz boom (dB)", m.raw[k80]);
+    }
+
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;
 }
