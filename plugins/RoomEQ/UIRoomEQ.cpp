@@ -150,7 +150,7 @@ protected:
 
     bool onMouse(const MouseEvent& ev) override
     {
-        const double sc = getScaleFactor();   // our own handlers get unscaled window pixels
+        const double sc = drawScale();   // our own handlers get unscaled window pixels
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
@@ -161,18 +161,29 @@ protected:
     }
     bool onMotion(const MotionEvent& ev) override
     {
-        const double sc = getScaleFactor();
+        const double sc = drawScale();
         if (surf.motion(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.mod)) { repaint(); return true; }
         return false;
     }
     bool onScroll(const ScrollEvent& ev) override
     {
-        const double sc = getScaleFactor();
+        const double sc = drawScale();
         if (surf.scroll(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.delta.getY(), ev.mod)) { repaint(); return true; }
         return false;
     }
 
 private:
+    // The exact factor DPF draws with: real window size over our layout size
+    // (same formula as DPF's autoScaleFactor). Used to map clicks back to layout pixels.
+    double drawScale() const
+    {
+        const Window& w = getWindow();
+        const double sx = w.getWidth()  / double(DISTRHO_UI_DEFAULT_WIDTH);
+        const double sy = w.getHeight() / double(DISTRHO_UI_DEFAULT_HEIGHT);
+        const double s = sx < sy ? sx : sy;
+        return s > 0.1 ? s : 1.0;
+    }
+
     Surface surf;
     float vals[kRoomParamCount] = {};
     float measured[kRoomBands] = {};
