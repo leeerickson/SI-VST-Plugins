@@ -29,7 +29,7 @@ class UIRoomEQ : public UI
 {
 public:
     UIRoomEQ()
-        : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT)
+        : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)   // scale with Windows display scaling
     {
         loadFonts(*this);
 
@@ -137,7 +137,7 @@ protected:
 
     void onNanoDisplay() override
     {
-        const float W = getWidth(), H = getHeight();
+        const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
         Surface::text(*this, 32, 39, "Room EQ", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::chromeBadge(*this, 138, 42, 17);
@@ -150,7 +150,8 @@ protected:
 
     bool onMouse(const MouseEvent& ev) override
     {
-        const double x = ev.pos.getX(), y = ev.pos.getY();
+        const double sc = getScaleFactor();   // our own handlers get unscaled window pixels
+        const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
             repaint(); return true;
@@ -160,12 +161,14 @@ protected:
     }
     bool onMotion(const MotionEvent& ev) override
     {
-        if (surf.motion(ev.pos.getX(), ev.pos.getY(), ev.mod)) { repaint(); return true; }
+        const double sc = getScaleFactor();
+        if (surf.motion(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.mod)) { repaint(); return true; }
         return false;
     }
     bool onScroll(const ScrollEvent& ev) override
     {
-        if (surf.scroll(ev.pos.getX(), ev.pos.getY(), ev.delta.getY(), ev.mod)) { repaint(); return true; }
+        const double sc = getScaleFactor();
+        if (surf.scroll(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.delta.getY(), ev.mod)) { repaint(); return true; }
         return false;
     }
 
