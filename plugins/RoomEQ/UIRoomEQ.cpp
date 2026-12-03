@@ -6,6 +6,7 @@
 #include "UiKit.hpp"
 #include "MicCal.hpp"
 #include "MicCapture.hpp"
+#include "SelfMeasure.hpp"
 #include <fstream>
 #include <sstream>
 
@@ -22,7 +23,8 @@ enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal =
 
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 // mic picker (step 1) and its pop-up list
-static constexpr float kPickX = 44, kPickY = 124, kPickW = 256, kPickH = 32, kItemH = 30, kListW = 340;
+static constexpr float kPickY = 124, kPickW = 256, kPickH = 32, kItemH = 30, kListW = 340;
+static constexpr float kMicPickX = 44, kSpkPickX = 352;
 // simple-view chart
 static constexpr float kChX = 24, kChY = 216, kChW = 912, kChH = 262;
 // detailed-view sliders
@@ -36,7 +38,11 @@ public:
     {
         loadFonts(*this);
 
-        surf.onSet    = [this](uint32_t p, float v) { if (p < kRoomParamCount) vals[p] = v; setParameterValue(p, v); repaint(); };
+        surf.onSet    = [this](uint32_t p, float v) {
+            if (p < kRoomParamCount) vals[p] = v;
+            if (p == rTestNoise && selfMode()) { sm()->setTestNoise(v > 0.5f); repaint(); return; }
+            setParameterValue(p, v); repaint();
+        };
         surf.onEdit   = [this](uint32_t p, bool s)  { editParameter(p, s); };
         surf.onButton = [this](uint32_t id) { buttonPressed(id); };
 
@@ -72,19 +78,18 @@ public:
 protected:
     void parameterChanged(uint32_t index, float value) override
     {
+        const bool hostOutput = index == rStatus || index == rProgress || index == rMicLevel || index == rDevStatus ||
+                                (index >= (uint32_t)rMeasuredBase && index < (uint32_t)rDevStatus);
+        if (hostOutput && selfMode()) return;   // in self mode these are read straight from the plugin
         if (index < kRoomParamCount) vals[index] = value;
-        if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)kRoomParamCount) {
+        if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)rDevStatus) {
             measured[index - rMeasuredBase] = value; repaint(); return;
         }
         switch (index) {
         case rStatus: {
             const int st = (int)std::lround(value);
             if (st == kStatusDone && status == kStatusMeasuring) { pendingApply = true; idleTicks = 0; }
-            status = st;
-            if (Control* b = surf.findButton(kBtnMeasure)) {
-                b->label = st == kStatusMeasuring ? "Stop" : (st == kStatusDone ? "Measure again" : "Measure my room");
-                b->color = st == kStatusMeasuring ? T.onAir : T.ink;
-            }
+            setStatus(st);
             repaint(); return;
         }
         case rProgress: progress = value; repaint(); return;
@@ -98,6 +103,7 @@ protected:
     void stateChanged(const char* key, const char* value) override
     {
         if (std::strcmp(key, "mic_device") == 0) { micDevice = value ? value : ""; repaint(); return; }
+        if (std::strcmp(key, "out_device") == 0) { outDevice = value ? value : ""; repaint(); return; }
         if (std::strcmp(key, "mic_cal") != 0) return;
         std::string name; float v[kRoomBands];
         calName = miccal::decode(value, name, v) ? name : std::string();
@@ -124,6 +130,16 @@ protected:
 
     void uiIdle() override
     {
+        if (selfMode()) {
+            SelfMeasure* m = sm();
+            const int st = m->status();
+            const float pr = m->progress(), ml = m->micLevel();
+            const int ds = m->micStatus(), ss = m->speakerStatus();
+            bool changed = st != status || std::fabs(pr - progress) > 0.002f || std::fabs(ml - micLvl) > 0.3f || ds != devStatus || ss != spkStatus;
+            if (st == kStatusDone && status == kStatusMeasuring) { m->getMeasured(measured); pendingApply = true; idleTicks = 99; }
+            setStatus(st); progress = pr; micLvl = ml; devStatus = ds; spkStatus = ss;
+            if (changed) repaint();
+        }
         // give the measured values a moment to arrive after the status flips, then apply them
         if (pendingApply && ++idleTicks >= 4) {
             pendingApply = false;
@@ -135,7 +151,7 @@ protected:
                 surf.setValue(rBandBase + k, measured[k]);
                 vals[rBandBase + k] = measured[k];
             }
-            setParameterValue(rMeasure, 0.f);
+            if (!selfMode()) setParameterValue(rMeasure, 0.f);
             repaint();
         }
     }
@@ -151,25 +167,29 @@ protected:
         if (surf.page == 1) drawSimple(); else drawDetailed();
         surf.draw(*this);
         if (surf.page == 1) drawMeasureProgress();
-        if (surf.page == 1 && pickerOpen) drawPickerList();
+        if (surf.page == 1 && openPicker >= 0) drawPickerList(openPicker);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();   // our own handlers get unscaled window pixels
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
-        if (pickerOpen) {                       // the list takes every click while it's open
+        if (openPicker >= 0) {                   // the list takes every click while it's open
             if (ev.press && ev.button == 1) {
-                const int i = pickerItemAt(x, y);
-                if (i == 0) chooseMic("");
-                else if (i > 0) chooseMic(devices[i - 1]);
-                pickerOpen = false; repaint();
+                const int k = openPicker;
+                const int i = pickerItemAt(k, x, y);
+                if (i >= 0) choose(k, i == 0 ? std::string() : lists[k][i - 1]);
+                openPicker = -1; repaint();
             }
             return true;
         }
-        if (surf.page == 1 && ev.press && ev.button == 1 && x >= kPickX && x <= kPickX + kPickW && y >= kPickY && y <= kPickY + kPickH) {
-            devices = MicCapture::listDevices();
-            pickerOpen = true; repaint(); return true;
+        if (surf.page == 1 && ev.press && ev.button == 1 && y >= kPickY && y <= kPickY + kPickH) {
+            if (x >= kMicPickX && x <= kMicPickX + kPickW) {
+                lists[0] = MicCapture::listDevices(); openPicker = 0; repaint(); return true;
+            }
+            if (selfMode() && x >= kSpkPickX && x <= kSpkPickX + kPickW) {
+                lists[1] = SpeakerOutput::listDevices(); openPicker = 1; repaint(); return true;
+            }
         }
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
@@ -211,22 +231,44 @@ private:
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
     std::string micDevice;               // "" = DAW sidechain
-    std::vector<std::string> devices;
-    bool pickerOpen = false;
-    int devStatus = 0;
+    std::string outDevice;               // "" = default speakers
+    std::vector<std::string> lists[2];   // 0: microphones, 1: speakers
+    int openPicker = -1;
+    int devStatus = 0, spkStatus = 0;
+    SelfMeasure* selfPtr = nullptr;
 
-    void chooseMic(const std::string& name)
+    SelfMeasure* sm()
     {
-        micDevice = name;
-        setState("mic_device", name.c_str());
+        if (!selfPtr) selfPtr = SelfMeasure::lookup(getPluginInstancePointer());
+        return selfPtr;
+    }
+    bool selfMode() { SelfMeasure* m = sm(); return m && !micDevice.empty() && m->active(); }
+
+    void setStatus(int st)
+    {
+        status = st;
+        if (Control* b = surf.findButton(kBtnMeasure)) {
+            b->label = st == kStatusMeasuring ? "Stop" : (st == kStatusDone ? "Measure again" : "Measure my room");
+            b->color = st == kStatusMeasuring ? T.onAir : T.ink;
+        }
     }
 
-    int pickerItemAt(double x, double y) const
+    static float pickerX(int k) { return k == 0 ? kMicPickX : kSpkPickX; }
+    const char* firstItem(int k) const { return k == 0 ? "DAW sidechain input" : "Default speakers"; }
+    const std::string& current(int k) const { return k == 0 ? micDevice : outDevice; }
+
+    void choose(int k, const std::string& name)
     {
-        const float top = kPickY + kPickH + 6;
-        if (x < kPickX || x > kPickX + kListW || y < top) return -1;
+        if (k == 0) { micDevice = name; setState("mic_device", name.c_str()); }
+        else        { outDevice = name; setState("out_device", name.c_str()); }
+    }
+
+    int pickerItemAt(int k, double x, double y) const
+    {
+        const float top = kPickY + kPickH + 6, px = pickerX(k);
+        if (x < px || x > px + kListW || y < top) return -1;
         const int i = (int)((y - top) / kItemH);
-        return i <= (int)devices.size() ? i : -1;
+        return i <= (int)lists[k].size() ? i : -1;
     }
 
     static std::string ellipsize(const std::string& s, size_t n)
@@ -234,39 +276,41 @@ private:
         return s.size() <= n ? s : s.substr(0, n - 1) + "\xE2\x80\xA6";
     }
 
-    void drawPicker()
+    void drawPicker(int k)
     {
-        beginPath(); roundedRect(kPickX, kPickY, kPickW, kPickH, 8); fillColor(T.white); fill();
-        beginPath(); roundedRect(kPickX + 0.5f, kPickY + 0.5f, kPickW - 1, kPickH - 1, 8);
+        const float px = pickerX(k);
+        beginPath(); roundedRect(px, kPickY, kPickW, kPickH, 8); fillColor(T.white); fill();
+        beginPath(); roundedRect(px + 0.5f, kPickY + 0.5f, kPickW - 1, kPickH - 1, 8);
         strokeColor(Color(T.ink, T.white, 0.8f)); strokeWidth(1.f); stroke();
-        const std::string label = micDevice.empty() ? "DAW sidechain input" : ellipsize(micDevice, 32);
-        Surface::text(*this, kPickX + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        // chevron
-        const float cx = kPickX + kPickW - 16, cy = kPickY + kPickH * 0.5f;
+        const std::string label = current(k).empty() ? firstItem(k) : ellipsize(current(k), 32);
+        Surface::text(*this, px + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        const float cx = px + kPickW - 16, cy = kPickY + kPickH * 0.5f;
         beginPath(); moveTo(cx - 5, cy - 2); lineTo(cx, cy + 3); lineTo(cx + 5, cy - 2);
         strokeColor(T.ink); strokeWidth(2.f); lineCap(ROUND); lineJoin(ROUND); stroke();
     }
 
-    void drawPickerList()
+    void drawPickerList(int k)
     {
-        const float top = kPickY + kPickH + 6;
-        const int n = (int)devices.size() + 1;
-        const float h = n * kItemH + (devices.empty() ? kItemH : 0);
-        beginPath(); roundedRect(kPickX, top + 3, kListW, h, 10); fillColor(Color(0, 0, 0, 0.16f)); fill();
-        beginPath(); roundedRect(kPickX, top, kListW, h, 10); fillColor(T.white); fill();
+        const float top = kPickY + kPickH + 6, px = pickerX(k);
+        const std::vector<std::string>& items = lists[k];
+        const int n = (int)items.size() + 1;
+        const float h = n * kItemH + (items.empty() ? kItemH : 0);
+        beginPath(); roundedRect(px, top + 3, kListW, h, 10); fillColor(Color(0, 0, 0, 0.16f)); fill();
+        beginPath(); roundedRect(px, top, kListW, h, 10); fillColor(T.white); fill();
         for (int i = 0; i < n; ++i) {
-            const std::string name = i == 0 ? "DAW sidechain input" : ellipsize(devices[i - 1], 44);
-            const bool sel = (i == 0 && micDevice.empty()) || (i > 0 && devices[i - 1] == micDevice);
+            const std::string name = i == 0 ? firstItem(k) : ellipsize(items[i - 1], 44);
+            const bool sel = (i == 0 && current(k).empty()) || (i > 0 && items[i - 1] == current(k));
             const float y = top + i * kItemH;
-            if (sel) { beginPath(); roundedRect(kPickX + 4, y + 3, kListW - 8, kItemH - 6, 6); fillColor(Color(T.band[1], T.white, 0.85f)); fill(); }
-            Surface::text(*this, kPickX + 14, y + kItemH * 0.5f + 1, name.c_str(), 13, T.ink, sel, ALIGN_LEFT | ALIGN_MIDDLE);
+            if (sel) { beginPath(); roundedRect(px + 4, y + 3, kListW - 8, kItemH - 6, 6); fillColor(Color(T.band[1], T.white, 0.85f)); fill(); }
+            Surface::text(*this, px + 14, y + kItemH * 0.5f + 1, name.c_str(), 13, T.ink, sel, ALIGN_LEFT | ALIGN_MIDDLE);
             if (i == 0) {
-                beginPath(); moveTo(kPickX + 10, y + kItemH - 0.5f); lineTo(kPickX + kListW - 10, y + kItemH - 0.5f);
+                beginPath(); moveTo(px + 10, y + kItemH - 0.5f); lineTo(px + kListW - 10, y + kItemH - 0.5f);
                 strokeColor(Color(T.ink, T.white, 0.88f)); strokeWidth(1.f); stroke();
             }
         }
-        if (devices.empty())
-            Surface::text(*this, kPickX + 14, top + kItemH * 1.5f, "No microphones found. Is it plugged in?", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (items.empty())
+            Surface::text(*this, px + 14, top + kItemH * 1.5f, k == 0 ? "No microphones found. Is it plugged in?" : "No speakers found.",
+                          12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     bool anyCorrection() const {
@@ -294,7 +338,7 @@ private:
         if (!calName.empty())
             Surface::text(*this, 304, 104, "Calibrated", 12, T.band[2], true, ALIGN_RIGHT | ALIGN_MIDDLE);
         // step 1: mic meter
-        drawPicker();
+        drawPicker(0);
         const float mn = std::fmax(0.f, std::fmin(1.f, (micLvl + 80.f) / 80.f));
         beginPath(); roundedRect(44, 170, 180, 10, 5); fillColor(T.tickOff); fill();
         if (mn > 0.01f) { beginPath(); roundedRect(44, 170, 180 * mn, 10, 5); fillColor(micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft)); fill(); }
@@ -305,8 +349,16 @@ private:
                           micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft), true, ALIGN_LEFT | ALIGN_MIDDLE);
 
         // step 2
-        Surface::text(*this, 352, 134, "Start low, then raise your speakers", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        Surface::text(*this, 352, 151, "until the noise is comfortably loud.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (selfMode()) {
+            drawPicker(1);   // which speakers the plugin plays the noise through
+            if (spkStatus == MicCapture::kFailed)
+                Surface::text(*this, 608, 175, "Can't open", 12, T.onAir, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+            else
+                Surface::text(*this, 608, 175, "Start quiet", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        } else {
+            Surface::text(*this, 352, 134, "Start low, then raise your speakers", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+            Surface::text(*this, 352, 151, "until the noise is comfortably loud.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
 
         // step 3 text
         const char* msg = "About 10 seconds. Keep the room quiet.";
@@ -429,6 +481,13 @@ private:
 
     void buttonPressed(uint32_t id)
     {
+        if (id == kBtnMeasure && selfMode()) {
+            SelfMeasure* m = sm();
+            if (status == kStatusMeasuring) { m->cancelMeasure(); return; }
+            m->setTestNoise(false); surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f;
+            m->requestMeasure();
+            repaint(); return;
+        }
         if (id == kBtnMeasure) {
             if (status == kStatusMeasuring) { setParameterValue(rMeasure, 0.f); return; }
             if (vals[rTestNoise] > 0.5f) { surf.setValue(rTestNoise, 0.f); vals[rTestNoise] = 0.f; setParameterValue(rTestNoise, 0.f); }

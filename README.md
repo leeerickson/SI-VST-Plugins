@@ -37,7 +37,8 @@ Flattens your speakers and room with pink noise and a measurement mic. Put it **
 
 1. Put a measurement mic (an omni like the Behringer ECM8000 or Dayton EMM-6, or a USB measurement mic) at your listening position, at ear height, pointing at the ceiling.
 2. In step 1, click the mic box and **pick your USB measurement mic** (for example the Dayton UMM-6). Room EQ opens it directly, so no routing is needed. (Or pick *DAW sidechain input* and route a mic track to the plugin's sidechain: in Reaper, use track routing to channels 3/4. In Cubase, Studio One, Ableton or FL Studio, use the plugin's sidechain selector. Don't monitor the mic track through the speakers.) The choice is saved with your project.
-3. **Turn your monitor volume down first.** Click **TEST NOISE** and raise the speakers to a comfortable, moderately loud level (around 75–80 dB SPL). The MIC meter should sit in the green.
+3. In step 2, pick the **speakers** Room EQ should play the test noise through (usually your audio interface's main outputs). With a mic chosen in the plugin, Room EQ plays the noise and measures by itself, so the DAW doesn't need to be playing.
+   **Turn your monitor volume down first.** Click **TEST NOISE** and raise the speakers to a comfortable, moderately loud level (around 75–80 dB SPL). The MIC meter should sit in the green.
 4. Click **MEASURE** and keep the room quiet. The plugin plays pink noise for *Measure Time* seconds and compares what the mic hears with the noise it sent out, in 32 bands. It then copies the correction into the 32 EQ sliders.
 5. Fine-tune by hand if you like. **Amount** scales the whole correction, and **EQ ON** toggles it so you can compare.
 

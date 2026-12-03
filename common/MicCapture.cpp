@@ -111,3 +111,73 @@ void MicCapture::read(float* dst, uint32_t n)
     for (uint32_t i = take; i < n; ++i) dst[i] = 0.f;
     fRead.store(r + take, std::memory_order_relaxed);
 }
+
+// ---------------------------------------------------------------------------
+// SpeakerOutput
+
+struct SpeakerOutput::Impl {
+    ma_context ctx;
+    bool ctxOk = false;
+    ma_device dev;
+    bool devOk = false;
+};
+
+static void playbackCallback(ma_device* d, void* out, const void* /*in*/, ma_uint32 frames)
+{
+    static_cast<SpeakerOutput*>(d->pUserData)->fillFromDevice(static_cast<float*>(out), frames);
+}
+
+SpeakerOutput::SpeakerOutput() : fImpl(new Impl) {}
+SpeakerOutput::~SpeakerOutput() { close(); delete fImpl; }
+
+std::vector<std::string> SpeakerOutput::listDevices()
+{
+    std::vector<std::string> names;
+    ma_context ctx;
+    if (ma_context_init(nullptr, 0, nullptr, &ctx) != MA_SUCCESS)
+        return names;
+    ma_device_info* caps = nullptr; ma_uint32 nCaps = 0;
+    ma_device_info* pbs = nullptr;  ma_uint32 nPbs = 0;
+    if (ma_context_get_devices(&ctx, &pbs, &nPbs, &caps, &nCaps) == MA_SUCCESS)
+        for (ma_uint32 i = 0; i < nPbs; ++i) names.emplace_back(pbs[i].name);
+    ma_context_uninit(&ctx);
+    return names;
+}
+
+bool SpeakerOutput::open(const std::string& name, double sampleRate, Fill fill)
+{
+    close();
+    fFill = fill;
+    if (ma_context_init(nullptr, 0, nullptr, &fImpl->ctx) != MA_SUCCESS) { fStatus = MicCapture::kFailed; return false; }
+    fImpl->ctxOk = true;
+
+    const ma_device_id* id = nullptr;   // nullptr = system default output
+    if (!name.empty()) {
+        ma_device_info* caps = nullptr; ma_uint32 nCaps = 0;
+        ma_device_info* pbs = nullptr;  ma_uint32 nPbs = 0;
+        if (ma_context_get_devices(&fImpl->ctx, &pbs, &nPbs, &caps, &nCaps) == MA_SUCCESS)
+            for (ma_uint32 i = 0; i < nPbs; ++i)
+                if (name == pbs[i].name) { id = &pbs[i].id; break; }
+        if (id == nullptr) { close(); fStatus = MicCapture::kFailed; return false; }
+    }
+    ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+    cfg.playback.pDeviceID = id;
+    cfg.playback.format    = ma_format_f32;
+    cfg.playback.channels  = 2;
+    cfg.playback.shareMode = ma_share_mode_shared;
+    cfg.sampleRate         = (ma_uint32)(sampleRate > 0 ? sampleRate : 48000);
+    cfg.dataCallback       = playbackCallback;
+    cfg.pUserData          = this;
+    if (ma_device_init(&fImpl->ctx, &cfg, &fImpl->dev) != MA_SUCCESS) { close(); fStatus = MicCapture::kFailed; return false; }
+    fImpl->devOk = true;
+    if (ma_device_start(&fImpl->dev) != MA_SUCCESS) { close(); fStatus = MicCapture::kFailed; return false; }
+    fStatus = MicCapture::kRunning;
+    return true;
+}
+
+void SpeakerOutput::close()
+{
+    fStatus = MicCapture::kOff;
+    if (fImpl->devOk) { ma_device_uninit(&fImpl->dev); fImpl->devOk = false; }
+    if (fImpl->ctxOk) { ma_context_uninit(&fImpl->ctx); fImpl->ctxOk = false; }
+}

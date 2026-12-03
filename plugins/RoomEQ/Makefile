@@ -3,7 +3,7 @@
 
 NAME = si_roomeq
 
-FILES_DSP = PluginRoomEQ.cpp MicCaptureImpl.cpp
+FILES_DSP = PluginRoomEQ.cpp MicCaptureImpl.cpp SelfMeasureImpl.cpp
 FILES_UI  = UIRoomEQ.cpp
 
 include ../../dpf/Makefile.plugins.mk

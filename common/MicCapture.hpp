@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <functional>
 
 class MicCapture {
 public:
@@ -42,6 +43,25 @@ private:
     std::atomic<uint32_t> fWrite { 0 }, fRead { 0 };
     std::atomic<int> fStatus { kOff };
     std::string fName;
+    struct Impl;
+    Impl* fImpl;
+};
+
+// Plays audio to a system output device (default speakers if name is empty).
+// The fill callback runs on miniaudio's thread and writes interleaved stereo floats.
+class SpeakerOutput {
+public:
+    using Fill = std::function<void(float* interleavedStereo, uint32_t frames)>;
+    SpeakerOutput();
+    ~SpeakerOutput();
+    static std::vector<std::string> listDevices();
+    bool open(const std::string& name, double sampleRate, Fill fill);   // not real-time safe
+    void close();
+    int status() const { return fStatus.load(); }    // MicCapture::Status values
+    void fillFromDevice(float* out, uint32_t frames) { if (fFill) fFill(out, frames); }
+private:
+    std::atomic<int> fStatus { 0 };
+    Fill fFill;
     struct Impl;
     Impl* fImpl;
 };

@@ -2,7 +2,7 @@
 #include "DistrhoPlugin.hpp"
 #include "RoomEqDSP.hpp"
 #include "MicCal.hpp"
-#include "MicCapture.hpp"
+#include "SelfMeasure.hpp"
 #include <vector>
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
@@ -20,9 +20,16 @@ class PluginRoomEQ : public Plugin
 {
 public:
     PluginRoomEQ()
-        : Plugin(kRoomParamCount, 0, 2)   // states: mic calibration, mic device
+        : Plugin(kRoomParamCount, 0, 3)   // states: mic calibration, mic device, speaker device
     {
         engine.setSampleRate(getSampleRate());
+        self.setHostParams(engine.params);
+        SelfMeasure::registerFor(static_cast<Plugin*>(this), &self);
+    }
+
+    ~PluginRoomEQ() override
+    {
+        SelfMeasure::unregister(static_cast<Plugin*>(this));
     }
 
 protected:
@@ -64,81 +71,65 @@ protected:
 
     void initState(uint32_t index, State& state) override
     {
-        state.key = index == 0 ? "mic_cal" : "mic_device";
-        state.defaultValue = "";   // no calibration / use the DAW sidechain
-        state.label = index == 0 ? "Mic calibration" : "Mic device";
+        static const char* keys[3]   = { "mic_cal", "mic_device", "out_device" };
+        static const char* labels[3] = { "Mic calibration", "Mic device", "Speaker device" };
+        state.key = keys[index];
+        state.defaultValue = "";   // no calibration / DAW sidechain / default speakers
+        state.label = labels[index];
         state.hints = 0;           // saved with the project, shared with the UI
     }
 
     void setState(const char* key, const char* value) override
     {
-        if (std::strcmp(key, "mic_device") == 0) {
-            micDevice = value ? value : "";
-            if (micDevice.empty()) mic.close();
-            else mic.open(micDevice, getSampleRate());
+        if (std::strcmp(key, "mic_device") == 0 || std::strcmp(key, "out_device") == 0) {
+            (key[0] == 'm' ? micDevice : outDevice) = value ? value : "";
+            self.setDevices(micDevice, outDevice);
             return;
         }
         if (std::strcmp(key, "mic_cal") != 0) return;
         std::string name; float v[kRoomBands];
-        if (miccal::decode(value, name, v)) engine.setMicCal(v);
-        else engine.setMicCal(nullptr);
+        if (miccal::decode(value, name, v)) { engine.setMicCal(v); self.setMicCal(v); }
+        else { engine.setMicCal(nullptr); self.setMicCal(nullptr); }
     }
 
     float getParameterValue(uint32_t index) const override
     {
-        if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)kRoomParamCount)
+        const bool sm = self.active();
+        if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)rDevStatus) {
+            if (sm) { float v[kRoomBands]; self.getMeasured(v); return v[index - rMeasuredBase]; }
             return engine.measured[index - rMeasuredBase];
+        }
         switch (index) {
-        case rStatus:   return (float)engine.status;
-        case rProgress: return engine.progress;
-        case rMicLevel: return engine.micLevelDb;
-        case rDevStatus: return micDevice.empty() ? 0.f : (float)mic.status();
+        case rStatus:   return sm ? (float)self.status() : (float)engine.status;
+        case rProgress: return sm ? self.progress() : engine.progress;
+        case rMicLevel: return sm ? self.micLevel() : engine.micLevelDb;
+        case rDevStatus: return sm ? (float)self.micStatus() : 0.f;
         default: return index < kRoomParamCount ? engine.params[index] : 0.0f;
         }
     }
 
     void setParameterValue(uint32_t index, float value) override
     {
+        // with a mic chosen in the plugin, noise and measuring run in SelfMeasure, never through the host
+        if (self.active() && (index == rMeasure || index == rTestNoise)) { engine.setParam(index, 0.f); return; }
         engine.setParam(index, value);
     }
 
-    void activate() override
-    {
-        engine.reset();
-        micBuf.assign(std::max<uint32_t>(getBufferSize(), 4096u), 0.f);
-    }
+    void activate() override { engine.reset(); }
 
-    void sampleRateChanged(double newSampleRate) override
-    {
-        engine.setSampleRate(newSampleRate);
-        if (!micDevice.empty()) mic.open(micDevice, newSampleRate);   // reopen at the new rate
-    }
+    void sampleRateChanged(double newSampleRate) override { engine.setSampleRate(newSampleRate); }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
     {
         AFX_FTZ_ON();
-        if (!micDevice.empty() && mic.status() == MicCapture::kRunning && !micBuf.empty()) {
-            // mic comes straight from the chosen device, in chunks the size of our buffer
-            uint32_t done = 0;
-            while (done < frames) {
-                const uint32_t n = std::min<uint32_t>(frames - done, (uint32_t)micBuf.size());
-                mic.read(micBuf.data(), n);
-                const float* in[2]  = { inputs[0] + done, inputs[1] + done };
-                float*       out[2] = { outputs[0] + done, outputs[1] + done };
-                engine.process(in[0], in[1], micBuf.data(), nullptr, out[0], out[1], n);
-                done += n;
-            }
-        } else {
-            engine.process(inputs[0], inputs[1], inputs[2], inputs[3], outputs[0], outputs[1], frames);
-        }
+        engine.process(inputs[0], inputs[1], inputs[2], inputs[3], outputs[0], outputs[1], frames);
         AFX_FTZ_OFF();
     }
 
 private:
     afx::RoomEqEngine engine;
-    MicCapture mic;
-    std::string micDevice;
-    std::vector<float> micBuf;
+    SelfMeasure self;
+    std::string micDevice, outDevice;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginRoomEQ)
 };
