@@ -1,0 +1,80 @@
+// Voice Studio - DPF plugin wrapper
+#include "DistrhoPlugin.hpp"
+#include "VoiceStudioDSP.hpp"
+
+#if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
+# include <xmmintrin.h>
+# define AFX_FTZ_ON() const unsigned int afxOldCsr = _mm_getcsr(); _mm_setcsr(afxOldCsr | 0x8040)
+# define AFX_FTZ_OFF() _mm_setcsr(afxOldCsr)
+#else
+# define AFX_FTZ_ON()
+# define AFX_FTZ_OFF()
+#endif
+
+START_NAMESPACE_DISTRHO
+
+class PluginVoiceStudio : public Plugin
+{
+public:
+    PluginVoiceStudio()
+        : Plugin(kVoiceParamCount, 0, 0)
+    {
+        engine.setSampleRate(getSampleRate());
+        setLatency(afx::VoiceStudioEngine::kLatency);
+    }
+
+protected:
+    const char* getLabel() const override       { return "VoiceStudio"; }
+    const char* getDescription() const override { return "A complete vocal chain: noise removal, de-ess, compression, warmth, tone, width, depth and reverb."; }
+    const char* getMaker() const override       { return "StreamingIdiot"; }
+    const char* getHomePage() const override    { return "https://streamingidiot.com"; }
+    const char* getLicense() const override     { return "GPL-3.0-or-later"; }
+    uint32_t getVersion() const override        { return d_version(1, 0, 0); }
+
+    void initAudioPort(bool input, uint32_t index, AudioPort& port) override
+    {
+        port.groupId = kPortGroupStereo;
+        Plugin::initAudioPort(input, index, port);
+    }
+
+    void initParameter(uint32_t index, Parameter& p) override
+    {
+        const VoiceParamInfo info = getVoiceParamInfo(index);
+        p.name = info.name; p.symbol = info.symbol; p.unit = info.unit;
+        p.ranges.min = info.min; p.ranges.max = info.max; p.ranges.def = info.def;
+        p.hints = info.output ? kParameterIsOutput : (kParameterIsAutomatable | (info.log ? kParameterIsLogarithmic : 0));
+    }
+
+    float getParameterValue(uint32_t index) const override
+    {
+        switch (index) {
+        case vNoiseRed: return engine.mNoiseRed;
+        case vVoice:    return engine.mVoice;
+        case vCompGR:   return engine.mCompGR;
+        case vDeessGR:  return engine.mDeessGR;
+        case vPopGR:    return engine.mPopGR;
+        case vInLvl:    return engine.mIn;
+        case vOutLvl:   return engine.mOut;
+        }
+        return index < kVoiceParamCount ? engine.params[index] : 0.f;
+    }
+
+    void setParameterValue(uint32_t index, float value) override { engine.setParam(index, value); }
+    void activate() override { engine.reset(); }
+    void sampleRateChanged(double newSampleRate) override { engine.setSampleRate(newSampleRate); }
+
+    void run(const float** inputs, float** outputs, uint32_t frames) override
+    {
+        AFX_FTZ_ON();
+        engine.process(inputs[0], inputs[1], outputs[0], outputs[1], frames);
+        AFX_FTZ_OFF();
+    }
+
+private:
+    afx::VoiceStudioEngine engine;
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginVoiceStudio)
+};
+
+Plugin* createPlugin() { return new PluginVoiceStudio(); }
+
+END_NAMESPACE_DISTRHO

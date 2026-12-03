@@ -57,6 +57,19 @@ struct Biquad {
         setNormalized(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
     }
 
+    // RBJ shelves (slope S = 1)
+    void lowShelf(double fs, double f, double gainDb) {
+        const double A = std::pow(10.0, gainDb / 40.0), w = 2 * kPi * clampF(f, fs), c = std::cos(w), sn = std::sin(w);
+        const double al = sn / 2 * std::sqrt(2.0), sA = 2 * std::sqrt(A) * al;
+        setNormalized(A * ((A + 1) - (A - 1) * c + sA), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sA),
+                      (A + 1) + (A - 1) * c + sA, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sA);
+    }
+    void highShelf(double fs, double f, double gainDb) {
+        const double A = std::pow(10.0, gainDb / 40.0), w = 2 * kPi * clampF(f, fs), c = std::cos(w), sn = std::sin(w);
+        const double al = sn / 2 * std::sqrt(2.0), sA = 2 * std::sqrt(A) * al;
+        setNormalized(A * ((A + 1) + (A - 1) * c + sA), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sA),
+                      (A + 1) - (A - 1) * c + sA, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sA);
+    }
     void notch(double fs, double f, double q) {
         const double w = 2 * kPi * clampF(f, fs), c = std::cos(w), al = std::sin(w) / (2 * q);
         setNormalized(1, -2 * c, 1, 1 + al, -2 * c, 1 - al);

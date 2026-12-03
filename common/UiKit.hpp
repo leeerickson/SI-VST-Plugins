@@ -231,6 +231,7 @@ public:
     // ---------- drawing helpers shared with the UIs ----------
     static void text(NanoVG& g, float x, float y, const char* s, float size, Color col, bool bold = false,
                      int align = NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE) {
+        if (!s || !s[0]) return;
         g.fontFace(bold ? kFontBold : kFontBody); g.fontSize(size); g.fillColor(col); g.textAlign(align); g.text(x, y, s, nullptr);
     }
     // Raised panel: soft drop shadow, top-lit body, light top edge, darker bottom edge.
