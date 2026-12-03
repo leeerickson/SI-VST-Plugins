@@ -213,8 +213,10 @@ protected:
             if (x >= kMicPickX && x <= kMicPickX + kPickW) {
                 lists[0] = MicCapture::listDevices(); openPicker = 0; repaint(); return true;
             }
-            if (selfMode() && x >= kSpkPickX && x <= kSpkPickX + kPickW) {
-                lists[1] = SpeakerOutput::listDevices(); openPicker = 1; repaint(); return true;
+            if (x >= kSpkPickX && x <= kSpkPickX + kPickW) {
+                if (selfMode()) { lists[1] = SpeakerOutput::listDevices(); openPicker = 1; }
+                else { exportMsg = "To pick speakers here, choose your mic in step 1."; exportOk = false; msgIsHint = true; }
+                repaint(); return true;
             }
         }
         if (surf.page == 1 && ev.press && ev.button == 1 && x >= kTgX && x <= kTgX + kTgW && y >= kTgY && y <= kTgY + kTgH) {
@@ -267,7 +269,7 @@ private:
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
     bool browsingExport = false;        // the open file dialog is the export (save) dialog
-    std::string exportMsg; bool exportOk = false;
+    std::string exportMsg; bool exportOk = false, msgIsHint = false;
     std::string micDevice;               // "" = DAW sidechain
     std::string outDevice;               // "" = default speakers
     std::vector<std::string> lists[2];   // 0: microphones, 1: speakers
@@ -316,7 +318,7 @@ private:
         vals[rTarget] = (float)t;
         editParameter(rTarget, true); setParameterValue(rTarget, (float)t); editParameter(rTarget, false);
         if (!spots.empty()) applyFromSpots();
-        else if (anyCorrection()) { exportMsg = "Measure again to use the new target."; exportOk = false; }
+        else if (anyCorrection()) { exportMsg = "Measure again to use the new target."; exportOk = false; msgIsHint = true; }
         repaint();
     }
 
@@ -353,17 +355,20 @@ private:
         return s.size() <= n ? s : s.substr(0, n - 1) + "\xE2\x80\xA6";
     }
 
-    void drawPicker(int k)
+    // enabled = false draws it greyed out (speakers in DAW sidechain mode: the DAW's output is used)
+    void drawPicker(int k, bool enabled = true, const char* disabledLabel = nullptr)
     {
         const float px = pickerX(k);
-        beginPath(); roundedRect(px, kPickY, kPickW, kPickH, 8); fillColor(T.white); fill();
+        const Color fg = enabled ? T.ink : T.inkSoft;
+        beginPath(); roundedRect(px, kPickY, kPickW, kPickH, 8); fillColor(enabled ? T.white : Color(T.white, T.well, 0.55f)); fill();
         beginPath(); roundedRect(px + 0.5f, kPickY + 0.5f, kPickW - 1, kPickH - 1, 8);
-        strokeColor(Color(T.ink, T.white, 0.8f)); strokeWidth(1.f); stroke();
-        const std::string label = current(k).empty() ? firstItem(k) : ellipsize(current(k), 32);
-        Surface::text(*this, px + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        strokeColor(Color(T.ink, T.white, enabled ? 0.8f : 0.88f)); strokeWidth(1.f); stroke();
+        const std::string label = !enabled && disabledLabel ? std::string(disabledLabel)
+                                : (current(k).empty() ? firstItem(k) : ellipsize(current(k), 32));
+        Surface::text(*this, px + 12, kPickY + kPickH * 0.5f + 1, label.c_str(), 13, fg, enabled, ALIGN_LEFT | ALIGN_MIDDLE);
         const float cx = px + kPickW - 16, cy = kPickY + kPickH * 0.5f;
         beginPath(); moveTo(cx - 5, cy - 2); lineTo(cx, cy + 3); lineTo(cx + 5, cy - 2);
-        strokeColor(T.ink); strokeWidth(2.f); lineCap(ROUND); lineJoin(ROUND); stroke();
+        strokeColor(enabled ? T.ink : Color(T.inkSoft, T.well, 0.4f)); strokeWidth(2.f); lineCap(ROUND); lineJoin(ROUND); stroke();
     }
 
     void drawPickerList(int k)
@@ -425,17 +430,14 @@ private:
             Surface::text(*this, 236, 175, micHot ? "Too loud" : (micOk ? "Hearing you" : "No signal"), 12,
                           micHot ? T.onAir : (micOk ? T.band[2] : T.inkSoft), true, ALIGN_LEFT | ALIGN_MIDDLE);
 
-        // step 2
-        if (selfMode()) {
-            drawPicker(1);   // which speakers the plugin plays the noise through
-            if (spkStatus == MicCapture::kFailed)
-                Surface::text(*this, 608, 175, "Can't open", 12, T.onAir, true, ALIGN_RIGHT | ALIGN_MIDDLE);
-            else
-                Surface::text(*this, 608, 175, "Start quiet", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
-        } else {
-            Surface::text(*this, 352, 134, "Start low, then raise your speakers", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-            Surface::text(*this, 352, 151, "until the noise is comfortably loud.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        }
+        // step 2: which speakers the test noise plays through. With a mic chosen in the plugin,
+        // Room EQ opens them itself; with the DAW sidechain, the noise goes out the DAW's output.
+        const bool self = selfMode();
+        drawPicker(1, self, "Your DAW's output");
+        if (self && spkStatus == MicCapture::kFailed)
+            Surface::text(*this, 608, 175, "Can't open", 12, T.onAir, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        else
+            Surface::text(*this, 608, 175, "Start quiet", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
 
         // step 3 text
         const char* msg = "About 10 seconds. Keep the room quiet.";
@@ -460,7 +462,7 @@ private:
         drawTargetPicker();
         Surface::text(*this, 32, 540, "Bypass Room EQ when you export a mix.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         if (!exportMsg.empty())
-            Surface::text(*this, 32, 562, exportMsg.c_str(), 12, exportOk ? T.band[2] : T.onAir, true, ALIGN_LEFT | ALIGN_MIDDLE);
+            Surface::text(*this, 32, 562, exportMsg.c_str(), 12, msgIsHint ? T.ink : (exportOk ? T.band[2] : T.onAir), true, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     void drawTargetPicker()
@@ -736,7 +738,7 @@ private:
             opts.title = "Choose your mic calibration file (.txt)";
             openFileBrowser(opts);
         } else if (id == kBtnExportApo) {
-            if (!anyCorrection()) { exportMsg = "Measure your room first."; exportOk = false; repaint(); return; }
+            if (!anyCorrection()) { exportMsg = "Measure your room first."; exportOk = false; msgIsHint = true; repaint(); return; }
             DISTRHO_NAMESPACE::FileBrowserOptions opts;
             opts.saving = true;
             opts.defaultName = afx::eqapo::kDefaultFileName;
@@ -773,7 +775,7 @@ private:
         std::ofstream f(path, std::ios::binary | std::ios::trunc);
         f << cfg;
         f.close();
-        exportOk = (bool)f;
+        exportOk = (bool)f; msgIsHint = false;
         if (exportOk) exportMsg = "Saved. Now turn it on in Equalizer APO.";
         else          exportMsg = "Couldn't save there. Try Documents.";
         repaint();
