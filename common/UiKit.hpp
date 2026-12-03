@@ -81,6 +81,7 @@ inline std::string formatValue(const Desc& d, float v) {
     else if (u == ":1")  std::snprintf(buf, sizeof buf, "%.1f : 1", v);
     else if (u == "%")   std::snprintf(buf, sizeof buf, "%.0f%%", v);
     else if (u == "s")   std::snprintf(buf, sizeof buf, "%.0f s", v);
+    else if (u == "sec") std::snprintf(buf, sizeof buf, v < 10.f ? "%.1f s" : "%.0f s", v);
     else if (u == "tilt"){ if (std::fabs(v) < 0.5f) std::snprintf(buf, sizeof buf, "Neutral"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "Darker" : "Brighter", std::fabs(v)); }
     else                 std::snprintf(buf, sizeof buf, "%.2f", v);
     return buf;
@@ -237,7 +238,7 @@ private:
     static void drawKnob(NanoVG& g, const Control& c, bool hot) {
         const float PI = 3.14159265f;
         const float a0 = 0.75f * PI, a1 = 2.25f * PI;
-        const bool big = c.w >= 40.f;
+        const bool big = c.w >= 30.f;
         const int nTicks = big ? 41 : 25;
         const float n = toNorm(c.d, c.value);
         const bool bipolar = c.d.min < 0 && c.d.max > 0 && !c.d.log;

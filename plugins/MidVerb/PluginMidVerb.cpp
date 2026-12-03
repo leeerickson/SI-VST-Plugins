@@ -1,0 +1,71 @@
+// Mid Verb - DPF plugin wrapper
+#include "DistrhoPlugin.hpp"
+#include "MidVerbDSP.hpp"
+
+#if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
+# include <xmmintrin.h>
+# define AFX_FTZ_ON() const unsigned int afxOldCsr = _mm_getcsr(); _mm_setcsr(afxOldCsr | 0x8040)
+# define AFX_FTZ_OFF() _mm_setcsr(afxOldCsr)
+#else
+# define AFX_FTZ_ON()
+# define AFX_FTZ_OFF()
+#endif
+
+START_NAMESPACE_DISTRHO
+
+class PluginMidVerb : public Plugin
+{
+public:
+    PluginMidVerb()
+        : Plugin(kMidVerbParamCount, 0, 0)
+    {
+        engine.setSampleRate(getSampleRate());
+    }
+
+protected:
+    const char* getLabel() const override       { return "MidVerb"; }
+    const char* getDescription() const override { return "A simple reverb that rolls off the lows and highs and lives in the middle."; }
+    const char* getMaker() const override       { return "StreamingIdiot"; }
+    const char* getHomePage() const override    { return "https://streamingidiot.com"; }
+    const char* getLicense() const override     { return "GPL-3.0-or-later"; }
+    uint32_t getVersion() const override        { return d_version(1, 0, 0); }
+
+    void initAudioPort(bool input, uint32_t index, AudioPort& port) override
+    {
+        port.groupId = kPortGroupStereo;
+        Plugin::initAudioPort(input, index, port);
+    }
+
+    void initParameter(uint32_t index, Parameter& p) override
+    {
+        const MidVerbParamInfo info = getMidVerbParamInfo(index);
+        p.name = info.name; p.symbol = info.symbol; p.unit = info.unit;
+        p.ranges.min = info.min; p.ranges.max = info.max; p.ranges.def = info.def;
+        p.hints = info.output ? kParameterIsOutput : (kParameterIsAutomatable | (info.log ? kParameterIsLogarithmic : 0));
+    }
+
+    float getParameterValue(uint32_t index) const override
+    {
+        if (index == mvWetLevel) return engine.meterWet;
+        return index < kMidVerbParamCount ? engine.params[index] : 0.f;
+    }
+
+    void setParameterValue(uint32_t index, float value) override { engine.setParam(index, value); }
+    void activate() override { engine.reset(); }
+    void sampleRateChanged(double newSampleRate) override { engine.setSampleRate(newSampleRate); }
+
+    void run(const float** inputs, float** outputs, uint32_t frames) override
+    {
+        AFX_FTZ_ON();
+        engine.process(inputs[0], inputs[1], outputs[0], outputs[1], frames);
+        AFX_FTZ_OFF();
+    }
+
+private:
+    afx::MidVerbEngine engine;
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginMidVerb)
+};
+
+Plugin* createPlugin() { return new PluginMidVerb(); }
+
+END_NAMESPACE_DISTRHO

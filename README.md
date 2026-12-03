@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Two audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Three audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Audio Fixer
 
@@ -53,6 +53,15 @@ Notes:
 - This corrects the frequency balance at **one listening position**. It can't fix timing problems or very narrow room-mode notches. For best results, measure 2–3 times and compare.
 - Use it for monitoring only. **Bypass it when you render or export a mix**, because it's meant for your room, not your listeners.
 - The EQ settings are saved with your project, like any other plugin settings.
+
+## Mid Verb
+
+A simple reverb that stays out of the lows and highs, so it adds space without mud or hiss.
+
+- **The band window** shows where the reverb lives. Drag the two handles to set where the lows and the highs roll off (300 Hz and 5 kHz by default). Double-click a handle to reset it, or scroll over it to nudge it a semitone at a time.
+- **Mix:** how much reverb you hear. **Length:** how long it rings out (0.3 to 10 s). **Pre-delay:** the gap before it starts, which keeps vocals clear. **Width:** how wide the reverb spreads.
+
+Under the hood: pre-delay, then the band filter, input diffusion, an 8-line feedback delay network, and the band filter again (24 dB/octave outside the band overall), followed by stereo width and an equal-power mix.
 
 ## Building
 
