@@ -73,7 +73,7 @@ int main() {
         auto L = sine(7000, 0.25, 48000), R = L; std::vector<float> oL, oR; run(e, L, R, oL, oR);
         const double a14 = toneAmp(oL, 8000, 14000), a7 = toneAmp(oL, 8000, 7000);
         check(a14 > 0.15, "Air: 14 kHz octave present (amp, input 0.25)", a14);
-        check(std::fabs(a7 - 0.25) < 0.03, "Air: original 7 kHz preserved (amp)", a7);
+        check(a7 > 0.28 && a7 < 0.5, "Air: lifts the existing top end (7 kHz amp, input 0.25)", a7);
     }
     // 3) Octave down: 100 Hz in -> 50 Hz generated
     {
@@ -82,6 +82,9 @@ int main() {
         const double a50 = toneAmp(oL, 24000, 50), a100 = toneAmp(oL, 24000, 100);
         check(a50 > 0.1, "Sub: 50 Hz octave present (amp, input 0.25)", a50);
         check(a100 > 0.2, "Sub: original 100 Hz preserved (amp)", a100);
+        // the audible part of Weight: 2nd and 3rd harmonics of the bass
+        const double h2 = toneAmp(oL, 24000, 200), h3 = toneAmp(oL, 24000, 300);
+        check(h2 > 0.03 && h3 > 0.01, "Weight: adds bass harmonics at 200/300 Hz (amp of 2nd)", h2);
         AudioFixerEngine e2; e2.setSampleRate(FS); neutral(e2); e2.reset();
         std::vector<float> o2L, o2R; run(e2, L, R, o2L, o2R);
         check(toneAmp(o2L, 24000, 50) < 0.001, "Sub off: no 50 Hz", toneAmp(o2L, 24000, 50));

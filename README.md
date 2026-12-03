@@ -8,8 +8,8 @@ An all-in-one fixer for a mix or a master. The **Simple** view has six controls:
 
 | Control | What it does |
 |---|---|
-| Weight | Adds an octave below your bass |
-| Air | Adds an octave above your highs |
+| Weight | Deepens and fills out your bass: an octave below plus bass harmonics you can hear even on small speakers |
+| Air | Adds sparkle and air: an octave above, a harmonic exciter and a gentle lift above about 6 kHz |
 | Glue | Evens out loud and quiet parts (scales every band's compression; 0% turns it off) |
 | Tone | Tilts the balance darker or brighter |
 | Width | Spreads the stereo image. Bass is never widened. |

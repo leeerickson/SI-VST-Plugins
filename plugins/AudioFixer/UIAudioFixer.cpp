@@ -39,9 +39,9 @@ public:
 
         // ---- simple view ----
         auto& w = surf.add(kKnob, pSubAmount, 132, 214, 56, 0, "Weight", descFor(pSubAmount), T.band[0], 1);
-        w.hint = "Adds an octave below your bass";
+        w.hint = "Deepens and fills out your bass";
         auto& a = surf.add(kKnob, pAirAmount, 828, 214, 56, 0, "Air", descFor(pAirAmount), T.band[3], 1);
-        a.hint = "Adds an octave above your highs";
+        a.hint = "Adds sparkle and air to your highs";
 
         const float by = 462;
         auto& g = surf.add(kKnob, pGlue, 150, by, 40, 0, "Glue", descFor(pGlue), T.ink, 1);

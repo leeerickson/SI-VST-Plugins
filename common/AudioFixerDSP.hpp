@@ -196,12 +196,20 @@ public:
                 // flip-flop divider: toggle on every positive-going zero crossing (with hysteresis)
                 if (src < -h) subArmed = true;
                 else if (subArmed && src > h) { subSign = -subSign; subArmed = false; }
-                sub = subOutHP.process(subOutLP.process(src * subSign)) * gSub;
+                const float oct = subOutHP.process(subOutLP.process(src * subSign));
+                // bass harmonics (90-320 Hz): the ear hears the missing low fundamental from these,
+                // so Weight comes through even on speakers that can't play the octave below
+                // Chebyshev polynomials of the normalised bass make pure 2nd and 3rd harmonics,
+                // with none of the original note (which would partly cancel the dry bass)
+                const float d = std::max(-1.f, std::min(1.f, src / (subEnv * 1.15f + 1e-4f)));
+                const float t2 = 2.f * d * d - 1.f, t3 = (4.f * d * d - 3.f) * d;
+                const float body = bodyLP.process(bodyHP.process((t2 * 0.8f + t3 * 0.5f) * subEnv));
+                sub = (oct * 0.5f + body * 1.2f) * gSub;
             }
 
             // ---------- Air octave (octave up, per channel) ----------
             const float gAir = sAir.next();
-            float y[2];
+            float y[2], enh[2];
             for (int c = 0; c < 2; ++c) {
                 Channel& C = ch[c];
                 const float src = C.airSrcLP.process(C.airSrcHP.process(x[c]));
@@ -210,8 +218,14 @@ public:
                 // analytic signal squared, re-normalised: doubles every frequency, keeps amplitude
                 const double mag = std::sqrt(I * I + Q * Q) + 1e-12;
                 const float up = (float)((I * I - Q * Q) / mag);
-                const float air = C.airOutHP.process(up) * gAir;
-                y[c] = x[c] + sub + air;
+                // exciter: normalised saturation of the top band adds harmonics in the audible air range
+                const float a = std::fabs(src);
+                C.airEnv = a > C.airEnv ? envAtt * C.airEnv + (1 - envAtt) * a : envRel * C.airEnv + (1 - envRel) * a;
+                const float excite = C.exciteHP.process(std::tanh(3.f * src / (C.airEnv + 1e-4f)) * C.airEnv);
+                // gentle lift of the existing top end (a shelf made by adding a high-passed copy)
+                const float shelf = C.shelfHP.process(x[c]);
+                enh[c] = sub + (C.airOutHP.process(up) * 0.8f + excite * 0.6f + shelf * 0.9f) * gAir;
+                y[c] = x[c];   // Weight and Air are added after the compressor so it can't flatten them
             }
 
             // ---------- 4-band split ----------
@@ -253,6 +267,8 @@ public:
                 sumL += M + S;
                 sumR += M - S;
             }
+
+            sumL += enh[0]; sumR += enh[1];
 
             // ---------- Level: auto rider toward the loudness target ----------
             {
@@ -317,6 +333,8 @@ private:
         LR4 x2lp, x2hp, x1lp, x1hp, x3lp, x3hp;
         Biquad ap1, ap3;
         LR4 airSrcHP, airSrcLP, airOutHP;
+        Biquad exciteHP, shelfHP;
+        float airEnv = 0.f;
         HilbertPair hil;
     };
 
@@ -324,6 +342,7 @@ private:
     bool fFiltersDirty = true;
     Channel ch[2];
     LR4 subSrcLP, subOutLP;
+    Biquad bodyHP, bodyLP;
     Biquad subSrcHP, subOutHP;
     float subSign = 1.f, subEnv = 0.f;
     bool subArmed = false;
@@ -343,8 +362,8 @@ private:
     static constexpr int kRing = 30;
     double outRing[kRing] = {}, outBlkE = 0.0; uint32_t outBlkN = 0; int outRingPos = 0, outRingFill = 0;
 
-    float subGainFromParam() const { return params[pSubAmount] * 0.01f * 1.5f; }
-    float airGainFromParam() const { return params[pAirAmount] * 0.01f; }
+    float subGainFromParam() const { return params[pSubAmount] * 0.01f * 2.0f; }
+    float airGainFromParam() const { return params[pAirAmount] * 0.01f * 1.2f; }
 
     void updateFilters(bool hard) {
         fFiltersDirty = false;
@@ -380,6 +399,12 @@ private:
         else      { subSrcLP.updLowpass(fs_, subF); subOutLP.updLowpass(fs_, subF * 0.6); }
         setHP2KeepState(subSrcHP, 30.0);
         setHP2KeepState(subOutHP, 20.0);
+        setHP2KeepState(bodyHP, 90.0);
+        { const double z1 = bodyLP.z1, z2 = bodyLP.z2; bodyLP.lowpass(fs_, 320.0, kSqrtHalf); bodyLP.z1 = z1; bodyLP.z2 = z2; }
+        for (int c = 0; c < 2; ++c) {
+            setHP2KeepState(ch[c].exciteHP, std::min(airF * 1.5, fs_ * 0.45));
+            setHP2KeepState(ch[c].shelfHP,  std::min(airF * 1.2, fs_ * 0.45));
+        }
 
         // live tools
         const double humF = params[pHumFreq] > 1.5f ? 60.0 : 50.0;
