@@ -27,7 +27,12 @@ public:
     {
         loadFonts(*this);
 
-        surf.onSet  = [this](uint32_t p, float v) { setParameterValue(p, v); repaint(); };
+        surf.onSet  = [this](uint32_t p, float v) {
+            if (p < kParamCount) vals[p] = v;        // keep our own copy current (shapes, hints)
+            setParameterValue(p, v);
+            if (p == pLevel) updateLevelHint();
+            repaint();
+        };
         surf.onEdit = [this](uint32_t p, bool s)  { editParameter(p, s); };
 
         // ---- simple view ----
@@ -45,6 +50,15 @@ public:
         wd.hint = "Spreads the stereo image";
         auto& v = surf.add(kKnob, pOutputGain, 810, by, 40, 0, "Volume", descFor(pOutputGain), T.onAir, 1);
         v.hint = "Peaks are held under the ceiling";
+
+        // live row
+        const float ly = 650;
+        auto& cl = surf.add(kKnob, pClean,  150, ly, 40, 0, "Clean",  descFor(pClean),  T.band[2], 1);
+        cl.hint = "Removes rumble, hum and room noise";
+        auto& sm = surf.add(kKnob, pSmooth, 370, ly, 40, 0, "Smooth", descFor(pSmooth), T.band[2], 1);
+        sm.hint = "Softens harsh S sounds";
+        auto& lv = surf.add(kKnob, pLevel,  590, ly, 40, 0, "Level",  descFor(pLevel),  T.band[2], 1);
+        lv.hint = "Keeps your loudness on target";
 
         // ---- detailed view ----
         const float ry = 128;
@@ -70,6 +84,14 @@ public:
             surf.add(kKnob, bandParam(b, bWidth),   c2, r3, 18, 0, "Width",     descFor(bandParam(b, bWidth)),   T.band[b], 2);
         }
 
+        // live tools (detailed)
+        const float ty = 664;
+        surf.add(kKnob, pLowCutFreq,  72,  ty, 18, 0, "Low cut",      descFor(pLowCutFreq),  T.band[2], 2);
+        surf.add(kKnob, pGateThresh,  332, ty, 18, 0, "Gate opens at", descFor(pGateThresh), T.band[2], 2);
+        surf.add(kKnob, pGateRelease, 432, ty, 18, 0, "Gate release", descFor(pGateRelease), T.band[2], 2);
+        surf.add(kKnob, pDeessFreq,   552, ty, 18, 0, "S sounds at",  descFor(pDeessFreq),   T.band[2], 2);
+        surf.add(kKnob, pLevelSpeed,  672, ty, 18, 0, "Level speed",  descFor(pLevelSpeed),  T.band[2], 2);
+
         for (uint32_t i = 0; i < kParamCount; ++i) {
             const ParamInfo p = getParamInfo(i);
             if (!p.output) { surf.setValue(i, p.def); vals[i] = p.def; }
@@ -92,6 +114,10 @@ protected:
             repaint(); return;
         }
         case pOutLevel: outLvl = value > outLvl ? value : outLvl * 0.85f + value * 0.15f; repaint(); return;
+        case pGateGR:    gateGr  = value > gateGr  ? value : gateGr  * 0.8f + value * 0.2f; repaint(); return;
+        case pDeessGR:   deessGr = value > deessGr ? value : deessGr * 0.8f + value * 0.2f; repaint(); return;
+        case pRiderGain: rider = value; updateLevelHint(); repaint(); return;
+        case pLoudness:  lufs = value; repaint(); return;
         case pInLevel: return;
         default:
             if (surf.setValue(index, value)) repaint();
@@ -109,6 +135,7 @@ protected:
 
         if (surf.page == 1) drawSimple(); else drawDetailed();
         surf.draw(*this);
+        if (surf.page == 1) drawLoudness(); else drawLiveDetail();
     }
 
     bool onMouse(const MouseEvent& ev) override
@@ -118,6 +145,15 @@ protected:
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
             repaint(); return true;
+        }
+        if (ev.press && ev.button == 1) {
+            if (surf.page == 1) {
+                const int k = segAt(kTgtX, kTgtY, kTgtW, kTgtH, 4, x, y);
+                if (k >= 0) { setChoice(pLevelTarget, (float)k); return true; }
+            } else {
+                const int k = segAt(kHumX, kHumY, kHumW, kHumH, 3, x, y);
+                if (k >= 0) { setChoice(pHumFreq, (float)k); return true; }
+            }
         }
         if (surf.mouse(ev.button, ev.press, x, y, ev.mod, ev.time)) { repaint(); return true; }
         return false;
@@ -152,6 +188,76 @@ private:
     float gr[4] = { 0, 0, 0, 0 };
     float lvl[4] = { -60.f, -60.f, -60.f, -60.f };
     float outLvl = -60.f;
+
+    float gateGr = 0.f, deessGr = 0.f, rider = 0.f, lufs = -70.f;
+
+    // segmented pickers
+    static constexpr float kTgtX = 736, kTgtY = 662, kTgtW = 184, kTgtH = 30;   // loudness target (simple)
+    static constexpr float kHumX = 136, kHumY = 650, kHumW = 132, kHumH = 28;   // hum (detailed)
+
+    static int segAt(float sx, float sy, float sw, float sh, int n, double x, double y) {
+        if (x < sx || x > sx + sw || y < sy || y > sy + sh) return -1;
+        return std::min(n - 1, (int)((x - sx) / (sw / n)));
+    }
+    void drawSegN(float sx, float sy, float sw, float sh, const char* const* labels, int n, int sel) {
+        beginPath(); roundedRect(sx, sy, sw, sh, sh * 0.5f); fillColor(T.wellDeep); fill();
+        const float cw = sw / n;
+        beginPath(); roundedRect(sx + 2 + cw * sel, sy + 2, cw - 4, sh - 4, (sh - 4) * 0.5f); fillColor(T.ink); fill();
+        for (int i = 0; i < n; ++i)
+            Surface::text(*this, sx + cw * (i + 0.5f), sy + sh * 0.5f + 1, labels[i], 12, i == sel ? T.white : T.inkSoft, true);
+    }
+    void setChoice(uint32_t p, float v) {
+        vals[p] = v;
+        editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+        repaint();
+    }
+    void updateLevelHint() {
+        Control* c = surf.find(pLevel);
+        if (!c) return;
+        char b[40];
+        if (vals[pLevel] > 0.5f && std::fabs(rider) > 0.05f) std::snprintf(b, sizeof b, "Riding %+.1f dB", rider);
+        else std::snprintf(b, sizeof b, "Keeps your loudness on target");
+        c->hint = b;
+    }
+
+    void drawLoudness()
+    {
+        // divider marks the live row
+        beginPath(); moveTo(32, 578.5f); lineTo(690, 578.5f); strokeColor(Color(T.ink, T.plate, 0.85f)); strokeWidth(1.f); stroke();
+
+        Surface::well(*this, 716, 588, 220, 156, 16.f);
+        const float tgt = kLevelTargets[std::max(0, std::min(3, (int)std::lround(vals[pLevelTarget])))];
+        Surface::text(*this, 736, 612, "Loudness", 13, T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        char v[24];
+        if (lufs <= -69.f) std::snprintf(v, sizeof v, "--"); else std::snprintf(v, sizeof v, "%.1f", lufs);
+        const bool onTarget = lufs > -69.f && std::fabs(lufs - tgt) <= 1.f;
+        Surface::text(*this, 736, 641, v, 30, onTarget ? T.band[2] : T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, 920, 645, "LUFS", 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        static const char* labels[4] = { "-14", "-16", "-18", "-23" };
+        drawSegN(kTgtX, kTgtY, kTgtW, kTgtH, labels, 4, (int)std::lround(vals[pLevelTarget]));
+        Surface::text(*this, 736, 708, "Target: -14 music streaming,", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, 736, 724, "-16 podcasts, -23 broadcast", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    void drawLiveDetail()
+    {
+        static const char* labels[3] = { "Off", "50 Hz", "60 Hz" };
+        drawSegN(kHumX, kHumY, kHumW, kHumH, labels, 3, (int)std::lround(vals[pHumFreq]));
+        Surface::text(*this, kHumX + kHumW * 0.5f, 705, "Hum", 12, T.ink, true);
+        // live meters
+        char b[32];
+        auto row = [&](float y, const char* name, const char* val) {
+            Surface::text(*this, 790, y, name, 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+            Surface::text(*this, 916, y, val, 12, T.ink, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        };
+        auto cut = [&](float v) { if (v < 0.05f) std::snprintf(b, sizeof b, "0.0 dB"); else std::snprintf(b, sizeof b, "-%.1f dB", v); };
+        cut(gateGr);  row(642, "Gate", b);
+        cut(deessGr); row(664, "S sounds", b);
+        std::snprintf(b, sizeof b, "%+.1f dB", rider); row(686, "Level ride", b);
+        if (lufs <= -69.f) std::snprintf(b, sizeof b, "--"); else std::snprintf(b, sizeof b, "%.1f LUFS", lufs);
+        row(708, "Loudness", b);
+        (void)0;
+    }
 
     static float colX(uint32_t b) { return 32.f + b * 226.f; }
 
@@ -221,6 +327,8 @@ private:
 
     void drawDetailed()
     {
+        Surface::well(*this, 24, 600, 912, 144, 16.f);
+        Surface::text(*this, 40, 618, "Live tools: Clean, Smooth and Level in the simple view set how hard these work.", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::well(*this, 24, 70, 912, 112, 16.f);
         Surface::text(*this, 32, 206, "Glue, Tone and Width in the simple view scale these settings.", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         static const char* names[4] = { "Lows", "Low mids", "High mids", "Highs" };

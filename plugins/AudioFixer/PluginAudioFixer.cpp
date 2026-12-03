@@ -48,6 +48,20 @@ protected:
         if (info.output)      p.hints = kParameterIsOutput;
         else if (info.toggle) p.hints = kParameterIsAutomatable | kParameterIsBoolean;
         else                  p.hints = kParameterIsAutomatable | (info.log ? kParameterIsLogarithmic : 0);
+        if (isIntegerParam(index)) p.hints |= kParameterIsInteger;
+        if (index == pHumFreq) {
+            p.enumValues.count = 3; p.enumValues.restrictedMode = true;
+            ParameterEnumerationValue* v = new ParameterEnumerationValue[3];
+            v[0].value = 0.f; v[0].label = "Off"; v[1].value = 1.f; v[1].label = "50 Hz"; v[2].value = 2.f; v[2].label = "60 Hz";
+            p.enumValues.values = v;
+        }
+        if (index == pLevelTarget) {
+            p.enumValues.count = 4; p.enumValues.restrictedMode = true;
+            ParameterEnumerationValue* v = new ParameterEnumerationValue[4];
+            static const char* lab[4] = { "-14 LUFS", "-16 LUFS", "-18 LUFS", "-23 LUFS" };
+            for (int k = 0; k < 4; ++k) { v[k].value = (float)k; v[k].label = lab[k]; }
+            p.enumValues.values = v;
+        }
     }
 
     float getParameterValue(uint32_t index) const override
@@ -60,6 +74,10 @@ protected:
         case pInLevel:  return engine.meterIn;
         case pOutLevel: return engine.meterOut;
         case pBandLvl1: case pBandLvl2: case pBandLvl3: case pBandLvl4: return engine.meterBand[index - pBandLvl1];
+        case pGateGR:    return engine.meterGateGR;
+        case pDeessGR:   return engine.meterDeessGR;
+        case pRiderGain: return engine.meterRider;
+        case pLoudness:  return engine.meterLufs;
         default: return index < kParamCount ? engine.params[index] : 0.0f;
         }
     }

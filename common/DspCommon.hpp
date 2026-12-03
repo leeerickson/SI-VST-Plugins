@@ -57,6 +57,23 @@ struct Biquad {
         setNormalized(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
     }
 
+    void notch(double fs, double f, double q) {
+        const double w = 2 * kPi * clampF(f, fs), c = std::cos(w), al = std::sin(w) / (2 * q);
+        setNormalized(1, -2 * c, 1, 1 + al, -2 * c, 1 - al);
+    }
+    // ITU-R BS.1770 K-weighting, stage 1 (high shelf) and stage 2 (RLB high-pass), for any sample rate
+    void kWeightShelf(double fs) {
+        const double G = 3.999843853973347, f0 = 1681.974450955533, Q = 0.7071752369554196;
+        const double K = std::tan(kPi * f0 / fs), Vh = std::pow(10.0, G / 20.0), Vb = std::pow(Vh, 0.4996667741545416);
+        const double a0 = 1 + K / Q + K * K;
+        setNormalized((Vh + Vb * K / Q + K * K), 2 * (K * K - Vh), (Vh - Vb * K / Q + K * K), a0, 2 * (K * K - 1), 1 - K / Q + K * K);
+    }
+    void kWeightHighpass(double fs) {
+        const double f0 = 38.13547087602444, Q = 0.5003270373238773;
+        const double K = std::tan(kPi * f0 / fs);
+        setNormalized(1, -2, 1, 1 + K / Q + K * K, 2 * (K * K - 1), 1 - K / Q + K * K);
+    }
+
     // magnitude response at frequency f (for analysis / EQ fitting)
     double magnitudeAt(double fs, double f) const {
         const double w = 2 * kPi * f / fs;

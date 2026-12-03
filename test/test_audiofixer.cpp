@@ -159,6 +159,68 @@ int main() {
         run(w, B, B2, oL, oR);
         check(std::fabs(toneAmp(oL, 9600, 50) - 0.3) < 0.02, "Width 200%: bass side NOT widened (amp, expect 0.3)", toneAmp(oL, 9600, 50));
     }
+    // 10) Clean: low cut, hum removal, gate
+    {
+        auto runTone = [&](float clean, float hum, float lowcut, double f, double amp, size_t n) {
+            AudioFixerEngine e; e.setSampleRate(FS); neutral(e);
+            e.setParam(pClean, clean); e.setParam(pHumFreq, hum); e.setParam(pLowCutFreq, lowcut);
+            e.setParam(pGateThresh, -80.f); e.reset();
+            auto L = sine(f, amp, n), R = L; std::vector<float> oL, oR; run(e, L, R, oL, oR);
+            return 20 * std::log10(toneAmp(oL, n / 2, f) / amp);
+        };
+        check(runTone(50.f, 0.f, 80.f, 30.0, 0.3, 96000) < -10.0, "Clean: low cut removes 30 Hz rumble (dB)", runTone(50.f, 0.f, 80.f, 30.0, 0.3, 96000));
+        check(std::fabs(runTone(50.f, 0.f, 80.f, 1000.0, 0.3, 48000)) < 0.3, "Clean: 1 kHz untouched (dB)", runTone(50.f, 0.f, 80.f, 1000.0, 0.3, 48000));
+        check(runTone(100.f, 2.f, 20.f, 60.0, 0.3, 96000) < -20.0, "Clean: 60 Hz hum removed (dB)", runTone(100.f, 2.f, 20.f, 60.0, 0.3, 96000));
+        check(runTone(100.f, 2.f, 20.f, 180.0, 0.3, 96000) < -20.0, "Clean: 180 Hz hum harmonic removed (dB)", runTone(100.f, 2.f, 20.f, 180.0, 0.3, 96000));
+        check(std::fabs(runTone(100.f, 2.f, 20.f, 440.0, 0.3, 48000)) < 0.5, "Clean: 440 Hz note untouched by hum notches (dB)", runTone(100.f, 2.f, 20.f, 440.0, 0.3, 48000));
+
+        // gate: quiet noise floor is pushed down, a loud note passes
+        AudioFixerEngine g; g.setSampleRate(FS); neutral(g); g.setParam(pClean, 100.f); g.setParam(pHumFreq, 0.f); g.setParam(pGateThresh, -45.f); g.reset();
+        auto q = sine(1000, 0.002, 48000), q2 = q; std::vector<float> oL, oR; run(g, q, q2, oL, oR);   // -54 dBFS
+        const double qdb = 20 * std::log10(toneAmp(oL, 24000, 1000) / 0.002);
+        check(qdb < -25.0, "Clean: gate pushes a -54 dB noise floor down (dB)", qdb);
+        auto lo = sine(1000, 0.3, 48000), lo2 = lo; run(g, lo, lo2, oL, oR);
+        const double ldb = 20 * std::log10(toneAmp(oL, 24000, 1000) / 0.3);
+        check(std::fabs(ldb) < 0.5, "Clean: gate leaves a loud note alone (dB)", ldb);
+    }
+    // 11) Smooth: de-esser reduces sibilant bursts, not the body of the voice
+    {
+        AudioFixerEngine e; e.setSampleRate(FS); neutral(e); e.setParam(pSmooth, 100.f); e.reset();
+        const size_t n = 48000;
+        std::vector<float> L(n), R, oL, oR;
+        for (size_t i = 0; i < n; ++i) L[i] = (float)(0.2 * std::sin(2 * kPi * 200 * i / FS) + 0.25 * std::sin(2 * kPi * 7500 * i / FS));
+        R = L; run(e, L, R, oL, oR);
+        const double s7 = 20 * std::log10(toneAmp(oL, n / 2, 7500) / 0.25), s2 = 20 * std::log10(toneAmp(oL, n / 2, 200) / 0.2);
+        check(s7 < -6.0, "Smooth: harsh 7.5 kHz 's' energy reduced (dB)", s7);
+        check(std::fabs(s2) < 0.5, "Smooth: 200 Hz voice body untouched (dB)", s2);
+        AudioFixerEngine d; d.setSampleRate(FS); neutral(d); d.setParam(pSmooth, 100.f); d.reset();
+        auto v = sine(300, 0.3, n), v2 = v; run(d, v, v2, oL, oR);
+        check(d.meterDeessGR < 0.1f, "Smooth: no action on a voice without 's' sounds (GR dB)", d.meterDeessGR);
+    }
+    // 12) Level: loudness readout and rider
+    {
+        // readout: 1 kHz sine at -20 dBFS in both channels reads about -20 LUFS
+        AudioFixerEngine e; e.setSampleRate(FS); neutral(e); e.reset();
+        auto L = sine(997, 0.1, 48000 * 4), R = L; std::vector<float> oL, oR; run(e, L, R, oL, oR);
+        check(std::fabs(e.meterLufs + 20.0f) < 0.6f, "Loudness readout: -20 dBFS sine reads -20 LUFS", e.meterLufs);
+
+        // rider: noise at about -26 LUFS, target -16, full range -> output near -16
+        AudioFixerEngine r; r.setSampleRate(FS); neutral(r);
+        r.setParam(pLevel, 100.f); r.setParam(pLevelTarget, 1.f); r.setParam(pLevelSpeed, 2.f); r.reset();
+        std::vector<float> a(48000 * 20), b; uint32_t sd = 3; float pz = 0;
+        for (auto& v : a) { sd = sd * 1664525u + 1013904223u; const float w = ((sd >> 9) / 4194304.f - 1.f); pz = 0.95f * pz + w * 0.06f; v = pz * 0.35f + w * 0.02f; }
+        b = a;
+        AudioFixerEngine ref; ref.setSampleRate(FS); neutral(ref); ref.reset();
+        run(ref, a, b, oL, oR);
+        const float inLufs = ref.meterLufs;
+        run(r, a, b, oL, oR);
+        std::printf("    rider input %.1f LUFS -> output %.1f LUFS (gain %+.1f dB)\n", inLufs, r.meterLufs, r.meterRider);
+        check(std::fabs(r.meterLufs - std::min(-16.f, inLufs + 12.f)) < 1.5f, "Level: rider brings output to the -16 LUFS target", r.meterLufs);
+        // silence afterwards must not make it crank the gain up
+        std::vector<float> z(48000 * 5, 0.f), z2 = z; const float before = r.meterRider; run(r, z, z2, oL, oR);
+        check(std::fabs(r.meterRider - before) < 0.5f, "Level: holds its gain through silence (dB change)", r.meterRider - before);
+    }
+
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;
 }

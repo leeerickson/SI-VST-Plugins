@@ -26,6 +26,20 @@ enum ParamId : uint32_t {
     pInLevel, pOutLevel,
     pBandLvl1, pBandLvl2, pBandLvl3, pBandLvl4,
 
+    // live tools (appended so earlier sessions keep their parameter numbers)
+    pClean,       // 0..100: low cut + hum removal + noise gate
+    pSmooth,      // 0..100: de-esser
+    pLevel,       // 0..100: auto level rider strength (range up to +-12 dB)
+    pLowCutFreq,  // 20..200 Hz
+    pHumFreq,     // 0 off, 1 = 50 Hz, 2 = 60 Hz
+    pGateThresh,  // dBFS
+    pGateRelease, // ms
+    pDeessFreq,   // Hz
+    pLevelTarget, // 0..3 -> -14, -16, -18, -23 LUFS
+    pLevelSpeed,  // seconds
+    // live-tool meters
+    pGateGR, pDeessGR, pRiderGain, pLoudness,
+
     kParamCount
 };
 
@@ -72,6 +86,20 @@ inline ParamInfo getParamInfo(uint32_t i)
     case pBandLvl2:  return { "Level LowMid",  "lvl2",     "dB", -60.f,   6.f,  -60.f, false, false, true };
     case pBandLvl3:  return { "Level HighMid", "lvl3",     "dB", -60.f,   6.f,  -60.f, false, false, true };
     case pBandLvl4:  return { "Level High",    "lvl4",     "dB", -60.f,   6.f,  -60.f, false, false, true };
+    case pClean:       return { "Clean",        "clean",     "%",    0.f, 100.f,    0.f, false, false, false };
+    case pSmooth:      return { "Smooth",       "smooth",    "%",    0.f, 100.f,    0.f, false, false, false };
+    case pLevel:       return { "Level",        "level",     "%",    0.f, 100.f,    0.f, false, false, false };
+    case pLowCutFreq:  return { "Low Cut",      "lowcut",    "Hz",  20.f, 200.f,   80.f, true,  false, false };
+    case pHumFreq:     return { "Hum",          "hum",       "",     0.f,   2.f,    2.f, false, false, false };
+    case pGateThresh:  return { "Gate Threshold","gate_thr", "dB",  -80.f, -20.f, -50.f, false, false, false };
+    case pGateRelease: return { "Gate Release", "gate_rel",  "ms",  20.f, 1000.f, 200.f, true,  false, false };
+    case pDeessFreq:   return { "De-ess Freq",  "deess",     "Hz", 3000.f, 10000.f, 6000.f, true, false, false };
+    case pLevelTarget: return { "Level Target", "lvl_tgt",   "",     0.f,   3.f,    1.f, false, false, false };
+    case pLevelSpeed:  return { "Level Speed",  "lvl_spd",   "s",   0.5f,  10.f,    3.f, true,  false, false };
+    case pGateGR:      return { "Gate GR",      "gate_gr",   "dB",   0.f,  60.f,    0.f, false, false, true };
+    case pDeessGR:     return { "De-ess GR",    "deess_gr",  "dB",   0.f,  24.f,    0.f, false, false, true };
+    case pRiderGain:   return { "Rider Gain",   "rider",     "dB", -12.f,  12.f,    0.f, false, false, true };
+    case pLoudness:    return { "Loudness",     "lufs",      "LUFS",-70.f,  0.f,  -70.f, false, false, true };
     case pGR1:       return { "GR Low",        "gr1",      "dB",   0.f,  30.f,    0.f, false, false, true };
     case pGR2:       return { "GR LowMid",     "gr2",      "dB",   0.f,  30.f,    0.f, false, false, true };
     case pGR3:       return { "GR HighMid",    "gr3",      "dB",   0.f,  30.f,    0.f, false, false, true };
@@ -104,3 +132,6 @@ inline ParamInfo getParamInfo(uint32_t i)
     }
     return { "?", "unknown", "", 0.f, 1.f, 0.f, false, false, false };
 }
+
+static const float kLevelTargets[4] = { -14.f, -16.f, -18.f, -23.f };
+inline bool isIntegerParam(uint32_t i) { return i == pHumFreq || i == pLevelTarget; }

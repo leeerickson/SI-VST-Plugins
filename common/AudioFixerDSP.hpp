@@ -35,6 +35,7 @@ public:
     float meterGR[4] = { 0, 0, 0, 0 };  // dB of gain reduction (positive)
     float meterIn = -60.f, meterOut = -60.f;
     float meterBand[4] = { -60.f, -60.f, -60.f, -60.f };   // band output peak, dB
+    float meterGateGR = 0.f, meterDeessGR = 0.f, meterRider = 0.f, meterLufs = -70.f;
 
     AudioFixerEngine() {
         for (uint32_t i = 0; i < kParamCount; ++i) params[i] = getParamInfo(i).def;
@@ -44,7 +45,8 @@ public:
     void setParam(uint32_t i, float v) {
         if (i >= kParamCount) return;
         params[i] = v;
-        if (i == pSubFreq || i == pAirFreq || i == pXover1 || i == pXover2 || i == pXover3) fFiltersDirty = true;
+        if (i == pSubFreq || i == pAirFreq || i == pXover1 || i == pXover2 || i == pXover3 ||
+            i == pLowCutFreq || i == pHumFreq || i == pDeessFreq) fFiltersDirty = true;
     }
 
     void setSampleRate(double fs) {
@@ -63,6 +65,13 @@ public:
         subSrcLP.reset(); subSrcHP.reset(); subOutLP.reset(); subOutHP.reset();
         for (int b = 0; b < 4; ++b) { bandEnvDb[b] = 0.f; bandDet[b] = 0.f; }
         limGain = 1.f;
+        gateEnv = 0.f; gateDb = 0.f; gateHold = 0;
+        deDet.reset(); deEnvHF = deEnvFull = 0.f; deGr = 0.f;
+        for (int c = 0; c < 2; ++c) { lcHP[c].reset(); for (auto& n : hum[c]) n.reset(); deLP[c].reset(); deHP[c].reset();
+                                      rk1[c].reset(); rk2[c].reset(); ok1[c].reset(); ok2[c].reset(); }
+        riderDb = 0.f; riderAvgE = -1.0; riderBlkE = 0.0; riderBlkN = 0;
+        outBlkE = 0.0; outBlkN = 0; outRingPos = 0; outRingFill = 0;
+        for (double& e : outRing) e = 0.0;
         // snap smoothers to current values
         const double sm = 20.0;
         sIn.setTime(fs_, sm);   sIn.snap(dbToGain(params[pInputGain]));
@@ -110,10 +119,71 @@ public:
 
         float peakIn = 0.f, peakOut = 0.f, maxGR[4] = { 0, 0, 0, 0 }, bandPk[4] = { 0, 0, 0, 0 };
 
+        // ---- live tools, per block ----
+        const float clean = std::max(0.f, std::min(1.f, params[pClean] * 0.01f));
+        const float lcMix = std::min(1.f, clean * 10.f);                         // low cut fades in over the first 10%
+        const float humMix = (params[pHumFreq] > 0.5f) ? std::min(1.f, clean * 2.f) : 0.f;
+        const float gateRange = clean * 40.f;                                    // up to 40 dB of noise reduction
+        const float gateThr = params[pGateThresh];
+        const float gateEnvRel = (float)std::exp(-1.0 / (fs_ * 0.020));
+        const float gateOpen = (float)std::exp(-1.0 / (fs_ * 0.002));
+        const float gateClose = (float)std::exp(-1.0 / (fs_ * std::max(1.f, params[pGateRelease]) * 0.001));
+        const uint32_t gateHoldN = (uint32_t)(fs_ * 0.05);
+        const float smooth = std::max(0.f, std::min(1.f, params[pSmooth] * 0.01f));
+        const float deMix = std::min(1.f, smooth * 20.f);
+        const float deAtt = (float)std::exp(-1.0 / (fs_ * 0.0005)), deRel = (float)std::exp(-1.0 / (fs_ * 0.050));
+        const float deGrAtt = (float)std::exp(-1.0 / (fs_ * 0.001)), deGrRel = (float)std::exp(-1.0 / (fs_ * 0.060));
+        const float level = std::max(0.f, std::min(1.f, params[pLevel] * 0.01f));
+        const float riderRange = level * 12.f;
+        const int tIdx = std::max(0, std::min(3, (int)std::lround(params[pLevelTarget])));
+        const float target = kLevelTargets[tIdx];
+        const float riderSlew = (float)(1.0 - std::exp(-1.0 / (fs_ * 0.8)));     // gain glides, ~0.8 s
+        const uint32_t blkLen = (uint32_t)(fs_ * 0.1);                            // 100 ms loudness blocks
+        float maxGateGR = 0.f, maxDeGR = 0.f;
+
         for (uint32_t i = 0; i < n; ++i) {
             const float gIn = sIn.next();
             float x[2] = { inL[i] * gIn, inR[i] * gIn };
             peakIn = std::max(peakIn, std::max(std::fabs(x[0]), std::fabs(x[1])));
+
+            // ---------- Clean: low cut, hum notches, noise gate ----------
+            for (int c = 0; c < 2; ++c) {
+                const float h = lcHP[c].process(x[c]);
+                x[c] += lcMix * (h - x[c]);
+                float n = x[c];
+                for (auto& f : hum[c]) n = f.process(n);
+                x[c] += humMix * (n - x[c]);
+            }
+            if (gateRange > 0.01f) {
+                const float a = std::max(std::fabs(x[0]), std::fabs(x[1]));
+                gateEnv = a > gateEnv ? a : gateEnv * gateEnvRel;
+                const float lvl = gainToDb(gateEnv);
+                float tgt = 0.f;
+                if (lvl < gateThr) { if (gateHold > 0) --gateHold; else tgt = std::max(-gateRange, (lvl - gateThr) * 3.f); }   // 1:4 expander
+                else gateHold = gateHoldN;
+                gateDb = tgt < gateDb ? gateClose * gateDb + (1 - gateClose) * tgt : gateOpen * gateDb + (1 - gateOpen) * tgt;
+                const float g = dbToGain(gateDb);
+                x[0] *= g; x[1] *= g;
+                maxGateGR = std::max(maxGateGR, -gateDb);
+            } else gateDb = 0.f;
+
+            // ---------- Smooth: de-esser (split band, ratio-based detection) ----------
+            if (deMix > 0.f) {
+                const float mono = 0.5f * (x[0] + x[1]);
+                const float hf = std::fabs(deDet.process(mono)), full = std::fabs(mono);
+                deEnvHF   = hf   > deEnvHF   ? deAtt * deEnvHF   + (1 - deAtt) * hf   : deRel * deEnvHF   + (1 - deRel) * hf;
+                deEnvFull = full > deEnvFull ? deAtt * deEnvFull + (1 - deAtt) * full : deRel * deEnvFull + (1 - deRel) * full;
+                const float rel = gainToDb(deEnvHF) - gainToDb(deEnvFull);   // how much of the signal is "s" energy
+                float tgt = 0.f;
+                if (deEnvHF > 0.003f) tgt = std::max(0.f, std::min(12.f, (rel + 10.f) * 2.f)) * smooth;
+                deGr = tgt > deGr ? deGrAtt * deGr + (1 - deGrAtt) * tgt : deGrRel * deGr + (1 - deGrRel) * tgt;
+                const float g = dbToGain(-deGr);
+                for (int c = 0; c < 2; ++c) {
+                    const float split = deLP[c].process(x[c]) + deHP[c].process(x[c]) * g;
+                    x[c] += deMix * (split - x[c]);
+                }
+                maxDeGR = std::max(maxDeGR, deGr);
+            } else deGr = 0.f;
 
             // ---------- Sub octave (octave down, mono) ----------
             const float gSub = sSub.next();
@@ -184,6 +254,31 @@ public:
                 sumR += M - S;
             }
 
+            // ---------- Level: auto rider toward the loudness target ----------
+            {
+                const float kl = rk2[0].process(rk1[0].process(sumL)), kr = rk2[1].process(rk1[1].process(sumR));
+                riderBlkE += (double)kl * kl + (double)kr * kr;
+                if (++riderBlkN >= blkLen) {
+                    const double e = riderBlkE / riderBlkN;
+                    riderBlkE = 0.0; riderBlkN = 0;
+                    const double blkLufs = -0.691 + 10.0 * std::log10(e + 1e-20);
+                    // only learn from real program material: skip silence and pauses
+                    const double avgLufs = riderAvgE > 0 ? -0.691 + 10.0 * std::log10(riderAvgE) : -70.0;
+                    if (blkLufs > -55.0 && (riderAvgE < 0 || blkLufs > avgLufs - 20.0)) {
+                        const double k = 1.0 - std::exp(-0.1 / std::max(0.5f, params[pLevelSpeed]));
+                        riderAvgE = riderAvgE < 0 ? e : riderAvgE + (e - riderAvgE) * k;
+                    }
+                    if (riderAvgE > 0) {
+                        const float in = (float)(-0.691 + 10.0 * std::log10(riderAvgE));
+                        riderWant = std::max(-riderRange, std::min(riderRange, target - in));
+                    }
+                }
+                const float want = riderRange > 0.f ? riderWant : 0.f;
+                riderDb += (want - riderDb) * riderSlew;
+                const float g = dbToGain(riderDb);
+                sumL *= g; sumR *= g;
+            }
+
             // ---------- output + limiter ----------
             const float gOut = sOut.next();
             float oL = sumL * gOut, oR = sumR * gOut;
@@ -196,10 +291,23 @@ public:
                 oR = std::min(std::max(oR, -ceiling), ceiling);
             }
             outL[i] = oL; outR[i] = oR;
+            // loudness readout of what actually leaves the plugin (short-term, 3 s)
+            {
+                const float kl = ok2[0].process(ok1[0].process(oL)), kr = ok2[1].process(ok1[1].process(oR));
+                outBlkE += (double)kl * kl + (double)kr * kr;
+                if (++outBlkN >= blkLen) {
+                    outRing[outRingPos] = outBlkE / outBlkN;
+                    outRingPos = (outRingPos + 1) % kRing; outRingFill = std::min(kRing, outRingFill + 1);
+                    outBlkE = 0.0; outBlkN = 0;
+                    double sum = 0; for (int r = 0; r < outRingFill; ++r) sum += outRing[r];
+                    meterLufs = (float)std::max(-70.0, -0.691 + 10.0 * std::log10(sum / outRingFill + 1e-20));
+                }
+            }
             peakOut = std::max(peakOut, std::max(std::fabs(oL), std::fabs(oR)));
         }
 
         for (int b = 0; b < 4; ++b) { meterGR[b] = maxGR[b]; meterBand[b] = std::max(-60.f, gainToDb(bandPk[b])); }
+        meterGateGR = maxGateGR; meterDeessGR = maxDeGR; meterRider = riderDb;
         meterIn  = std::max(-60.f, gainToDb(peakIn));
         meterOut = std::max(-60.f, gainToDb(peakOut));
     }
@@ -223,6 +331,17 @@ private:
     float bandDet[4]   = { 0, 0, 0, 0 };
     float limGain = 1.f;
     Smoother sIn, sOut, sSub, sAir, sBandGain[4], sWidth[4];
+
+    // live tools
+    Biquad lcHP[2], hum[2][4];
+    float gateEnv = 0.f, gateDb = 0.f; uint32_t gateHold = 0;
+    Biquad deDet; LR4 deLP[2], deHP[2];
+    float deEnvHF = 0.f, deEnvFull = 0.f, deGr = 0.f;
+    Biquad rk1[2], rk2[2], ok1[2], ok2[2];
+    float riderDb = 0.f, riderWant = 0.f;
+    double riderAvgE = -1.0, riderBlkE = 0.0; uint32_t riderBlkN = 0;
+    static constexpr int kRing = 30;
+    double outRing[kRing] = {}, outBlkE = 0.0; uint32_t outBlkN = 0; int outRingPos = 0, outRingFill = 0;
 
     float subGainFromParam() const { return params[pSubAmount] * 0.01f * 1.5f; }
     float airGainFromParam() const { return params[pAirAmount] * 0.01f; }
@@ -261,6 +380,23 @@ private:
         else      { subSrcLP.updLowpass(fs_, subF); subOutLP.updLowpass(fs_, subF * 0.6); }
         setHP2KeepState(subSrcHP, 30.0);
         setHP2KeepState(subOutHP, 20.0);
+
+        // live tools
+        const double humF = params[pHumFreq] > 1.5f ? 60.0 : 50.0;
+        const double deF = std::min((double)params[pDeessFreq], fs_ * 0.4);
+        for (int c = 0; c < 2; ++c) {
+            setHP2KeepState(lcHP[c], params[pLowCutFreq]);
+            for (int h = 0; h < 4; ++h) {           // fundamental + 3 harmonics, narrow notches
+                const double z1 = hum[c][h].z1, z2 = hum[c][h].z2;
+                hum[c][h].notch(fs_, humF * (h + 1), h == 0 ? 25.0 : 18.0);
+                hum[c][h].z1 = z1; hum[c][h].z2 = z2;
+            }
+            // the cut covers the whole sibilant band: split a little below the detection frequency
+            if (hard) { deLP[c].setLowpass(fs_, deF * 0.7); deHP[c].setHighpass(fs_, deF * 0.7); }
+            else      { deLP[c].updLowpass(fs_, deF * 0.7); deHP[c].updHighpass(fs_, deF * 0.7); }
+            if (hard) { rk1[c].kWeightShelf(fs_); rk2[c].kWeightHighpass(fs_); ok1[c] = rk1[c]; ok2[c] = rk2[c]; }
+        }
+        setHP2KeepState(deDet, deF);
     }
 
     void setAllpassKeepState(Biquad& bq, double f) { const double z1 = bq.z1, z2 = bq.z2; bq.allpass(fs_, f, kSqrtHalf); bq.z1 = z1; bq.z2 = z2; }

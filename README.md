@@ -14,6 +14,11 @@ An all-in-one fixer for a mix or a master. The **Simple** view has six controls:
 | Tone | Tilts the balance darker or brighter |
 | Width | Spreads the stereo image. Bass is never widened. |
 | Volume | Final level. Peaks are held under the ceiling. |
+| Clean | Removes rumble (low cut), electrical hum (60 or 50 Hz plus harmonics) and room noise between phrases (a gentle gate) |
+| Smooth | Softens harsh S sounds (de-esser) |
+| Level | Rides your volume toward a loudness target, with a picker for -14 / -16 / -18 / -23 LUFS and a live loudness readout |
+
+The Live tools (Clean, Smooth, Level) add no delay and do nothing at 0%. In the Detailed view you can set the low-cut frequency, hum (Off / 50 Hz / 60 Hz), where the gate opens and how fast it closes, where S sounds sit, and how quickly Level rides.
 
 The shapes in the middle are your four bands, live. A shape's width is its stereo width and its height is its level, and a lid pressing down on it means that band is being compressed. Switch to **Detailed** to set everything per band.
 
