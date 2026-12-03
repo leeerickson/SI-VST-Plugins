@@ -95,6 +95,8 @@ A complete vocal chain in one plugin. The interface is the chain itself: eight s
 7. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
 8. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
 
+**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Gentle Polish, Singer: Pop Lead, Singer: Ballad, Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything.
+
 **Detailed** view adds Low Cut, the S frequency, compressor Attack/Release, reverb Length/Pre-delay and the output Ceiling. Input and Output gain and meters sit at the bottom, with a peak limiter on the output.
 
 Voice Studio runs 10 ms (480 samples) behind because RNNoise works in 10 ms frames; it reports this latency to the DAW so tracks stay aligned. RNNoise is tuned for 48 kHz sessions; it still works at 44.1 kHz, a little less precisely.
@@ -106,6 +108,7 @@ A tempo-synced echo that lives in the middle, so repeats never muddy the low end
 - **The echo band** works like Mid Verb's band window: drag the low and high handles (300 Hz and 4 kHz by default). The repeats are filtered on the way in and again inside the feedback loop, so each one gets a little thinner and darker, like tape.
 - **The echo map** shows every repeat at its real time and level. With **Ping-Pong** on, left repeats sit above the line and right repeats below it.
 - **Tempo Sync** locks the time to your DAW's tempo (1/16 to 1 bar, including dotted and triplet values). Turn it off to set the time in milliseconds.
+- **Presets** (pulldown in the header): Slapback, Vocal Quarter, Dotted Eighth, Ping-Pong Eighths, Tape Echo, Telephone Echo, Dub Throw, Subtle Space, Ambient Wash and Start Fresh.
 - **Mix:** how loud the echoes are. **Feedback:** how many repeats. **Wobble:** tape-style drift in pitch. **Duck:** echoes step back while you are talking or playing, and come forward in the gaps.
 
 ## Building

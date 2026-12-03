@@ -26,6 +26,23 @@ static constexpr float kPlotX0 = kWX + 22, kPlotX1 = kWX + kWW - 22, kPlotTop = 
 static constexpr float kMX = 456, kMY = 76, kMW = 420, kMH = 250;
 static constexpr float kMapX0 = kMX + 22, kMapX1 = kMX + kMW - 22, kMapTop = kMY + 50, kMapBot = kMY + kMH - 34;
 
+// Suggested starting points (division index: 0 1/16, 1 1/8T, 2 1/8, 3 1/8D, 4 1/4T, 5 1/4, 6 1/4D, 7 1/2, 8 1 bar).
+// Anything a preset doesn't list goes back to its default.
+static std::vector<Preset> echoPresets() {
+    return {
+        { "Slapback",          "quick 50s double",        { {meSync,0}, {meTime,110}, {meFeedback,10}, {meMix,30}, {meLowCut,200}, {meHighCut,5000}, {meWobble,10} } },
+        { "Vocal Quarter",     "sits behind the voice",   { {meDivision,5}, {meFeedback,30}, {meMix,22}, {meDuck,60} } },
+        { "Dotted Eighth",     "the rhythmic classic",    { {meDivision,3}, {meFeedback,40}, {meMix,25}, {meDuck,40} } },
+        { "Ping-Pong Eighths", "bounces side to side",    { {meDivision,2}, {mePingPong,1}, {meFeedback,45}, {meMix,25}, {meDuck,30} } },
+        { "Tape Echo",         "warm, wobbly repeats",    { {meSync,0}, {meTime,320}, {meFeedback,55}, {meMix,30}, {meLowCut,250}, {meHighCut,3000}, {meWobble,55} } },
+        { "Telephone Echo",    "thin and lo-fi",          { {meDivision,2}, {meFeedback,35}, {meMix,30}, {meLowCut,800}, {meHighCut,2500}, {meWobble,20} } },
+        { "Dub Throw",         "long, dark, spinning",    { {meDivision,6}, {mePingPong,1}, {meFeedback,75}, {meMix,35}, {meHighCut,2500}, {meWobble,30} } },
+        { "Subtle Space",      "depth without echoes",    { {meDivision,0}, {meFeedback,15}, {meMix,12}, {meDuck,70} } },
+        { "Ambient Wash",      "slow, wide trails",       { {meDivision,7}, {mePingPong,1}, {meFeedback,65}, {meMix,25}, {meHighCut,3500}, {meWobble,25}, {meDuck,50} } },
+        { "Start Fresh",       "back to defaults",        { } },
+    };
+}
+
 class UIMidEcho : public UI
 {
 public:
@@ -40,8 +57,12 @@ public:
             if (p == meDivision) v = std::round(v);
             vals[p] = v; setParameterValue(p, v);
             if (p == meSync) surf.page = v > 0.5f ? 1 : 2;
+            rematch();
             repaint();
         };
+        menu.list = echoPresets();
+        menu.place(298, 22, 236, 36, 380);
+        for (uint32_t i = 0; i < kMidEchoParamCount; ++i) { const MidEchoParamInfo in = getMidEchoParamInfo(i); defs[i] = in.def; settable[i] = !in.output; }
         surf.onEdit = [this](uint32_t p, bool s) { editParameter(p, s); };
 
         surf.add(kToggle, meSync,     560, 26, 110, 28, "Tempo Sync", meDesc(meSync),     T.accent);
@@ -60,6 +81,7 @@ public:
             if (!info.output) { vals[i] = info.def; surf.setValue(i, info.def); }
         }
         surf.page = vals[meSync] > 0.5f ? 1 : 2;
+        rematch();
     }
 
 protected:
@@ -71,6 +93,7 @@ protected:
         if (index < kMidEchoParamCount) vals[index] = value;
         if (index == meSync) surf.page = value > 0.5f ? 1 : 2;
         surf.setValue(index, value);
+        rematch();
         repaint();
     }
 
@@ -82,12 +105,19 @@ protected:
         drawBand();
         drawMap();
         surf.draw(*this);
+        menu.draw(*this);
+        menu.drawList(*this);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (ev.button == 1 && ev.press) {
+            const int r = menu.press(x, y);
+            if (r >= 0) applyPreset(r);
+            if (r != -2) { repaint(); return true; }
+        } else if (menu.open) return true;
         if (ev.button == 1 && ev.press) {
             const int h = handleAt(x, y);
             if (h >= 0) {
@@ -112,6 +142,7 @@ protected:
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (menu.motion(x, y)) { repaint(); return true; }
         if (dragHandle >= 0) { setCut(dragHandle == 0 ? meLowCut : meHighCut, (float)freqAt(x)); return true; }
         const int h = handleAt(x, y);
         if (h != hoverHandle) { hoverHandle = h; repaint(); }
@@ -123,6 +154,7 @@ protected:
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (menu.open) return true;
         const int h = handleAt(x, y);
         if (h >= 0) {
             const uint32_t p = h == 0 ? meLowCut : meHighCut;
@@ -140,6 +172,24 @@ private:
     Logo logo;
     float vals[kMidEchoParamCount] = {};
     float echo = -60.f, duck = 0.f, bpm = 120.f;
+    PresetMenu menu;
+    float defs[kMidEchoParamCount] = {};
+    bool settable[kMidEchoParamCount] = {};
+
+    void rematch() { menu.match(vals, defs, settable, kMidEchoParamCount); }
+
+    void applyPreset(int i)
+    {
+        const Preset& pr = menu.list[i];
+        for (uint32_t p = 0; p < kMidEchoParamCount; ++p) {
+            if (!settable[p]) continue;
+            const float v = PresetMenu::valueFor(pr, p, defs[p]);
+            editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+            vals[p] = v; surf.setValue(p, v);
+        }
+        surf.page = vals[meSync] > 0.5f ? 1 : 2;
+        rematch();
+    }
     int dragHandle = -1, hoverHandle = -1, lastHandle = -1;
     uint32_t lastTime = 0;
 
@@ -185,7 +235,7 @@ private:
     {
         const MidEchoParamInfo info = getMidEchoParamInfo(p);
         f = std::fmin(info.max, std::fmax(info.min, f));
-        vals[p] = f; setParameterValue(p, f); repaint();
+        vals[p] = f; setParameterValue(p, f); rematch(); repaint();
     }
     static std::string hz(float f) {
         char b[24];

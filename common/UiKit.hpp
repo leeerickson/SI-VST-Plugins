@@ -409,6 +409,97 @@ inline float titleBadge(NanoVG& g, float x, float cy, const char* name, float h 
     return w;
 }
 
+// Preset pulldown: a button showing the current preset, and a list that drops over the UI.
+// A preset lists only the values it changes; everything else goes back to its default.
+struct Preset { const char* name; const char* about; std::vector<std::pair<uint32_t, float>> v; };
+
+class PresetMenu {
+public:
+    std::vector<Preset> list;
+    int current = -1;      // -1 = the knobs don't match any preset ("Custom")
+    bool open = false;
+    float x = 0, y = 0, w = 220, h = 36, listW = 380;
+    static constexpr float kItem = 34.f;
+
+    void place(float X, float Y, float W, float H, float LW) { x = X; y = Y; w = W; h = H; listW = LW; }
+
+    // value a preset gives parameter p (its own value, else defaultValue)
+    static float valueFor(const Preset& pr, uint32_t p, float defaultValue) {
+        for (auto& kv : pr.v) if (kv.first == p) return kv.second;
+        return defaultValue;
+    }
+    // which preset the current values match, if any (vals/defs indexed by parameter)
+    void match(const float* vals, const float* defs, const bool* settable, uint32_t count) {
+        current = -1;
+        for (size_t i = 0; i < list.size() && current < 0; ++i) {
+            bool ok = true;
+            for (uint32_t p = 0; p < count && ok; ++p) {
+                if (!settable[p]) continue;
+                const float want = valueFor(list[i], p, defs[p]);
+                ok = std::fabs(vals[p] - want) <= 1e-3f * std::fmax(1.f, std::fabs(want));
+            }
+            if (ok) current = (int)i;
+        }
+    }
+
+    void draw(NanoVG& g) const {
+        Surface::inset(g, x, y, w, h, h * 0.5f, T.well);
+        Surface::text(g, x + 18, y + h * 0.5f + 1, "Preset", 11, T.inkSoft, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+        const char* name = current >= 0 ? list[current].name : "Custom";
+        g.save(); g.scissor(x + 66, y, w - 66 - 30, h);
+        Surface::text(g, x + 68, y + h * 0.5f + 1, name, 14, T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+        g.restore();
+        const float cx = x + w - 20, cy = y + h * 0.5f + (open ? -1.5f : 1.5f), d = open ? -1.f : 1.f;
+        g.beginPath(); g.moveTo(cx - 5, cy - 2.5f * d); g.lineTo(cx, cy + 2.5f * d); g.lineTo(cx + 5, cy - 2.5f * d);
+        g.strokeColor(T.accent); g.strokeWidth(2.f); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND); g.stroke();
+    }
+
+    // draw last, on top of everything else
+    void drawList(NanoVG& g) const {
+        if (!open) return;
+        const float lx = x, ly = y + h + 6, lh = kItem * list.size() + 12;
+        softShadow(g, lx, ly, listW, lh, 14.f, 18.f, 10.f, 0.6f);
+        g.beginPath(); g.roundedRect(lx, ly, listW, lh, 14.f);
+        g.fillPaint(g.linearGradient(lx, ly, lx, ly + lh, lighter(T.wellDeep, 0.04f), darker(T.wellDeep, 0.12f))); g.fill();
+        g.beginPath(); g.roundedRect(lx + 0.5f, ly + 0.5f, listW - 1, lh - 1, 14.f);
+        g.strokePaint(g.linearGradient(lx, ly, lx, ly + lh, Color(255, 255, 255, 0.22f), Color(0, 0, 0, 0.35f))); g.strokeWidth(1.f); g.stroke();
+        for (size_t i = 0; i < list.size(); ++i) {
+            const float iy = ly + 6 + kItem * i;
+            const bool sel = (int)i == current, hot = (int)i == hover;
+            if (hot || sel) {
+                g.beginPath(); g.roundedRect(lx + 6, iy + 2, listW - 12, kItem - 4, 9.f);
+                g.fillColor(sel ? withAlpha(T.accent, hot ? 0.38f : 0.26f) : Color(255, 255, 255, 0.08f)); g.fill();
+            }
+            if (sel) { g.beginPath(); g.circle(lx + 18, iy + kItem * 0.5f, 3.5f); g.fillColor(T.accent); g.fill(); }
+            Surface::text(g, lx + 30, iy + kItem * 0.5f + 1, list[i].name, 13.5f, T.ink, true, NanoVG::ALIGN_LEFT | NanoVG::ALIGN_MIDDLE);
+            Surface::text(g, lx + listW - 16, iy + kItem * 0.5f + 1, list[i].about, 11.5f, hot ? T.ink : T.inkSoft, false, NanoVG::ALIGN_RIGHT | NanoVG::ALIGN_MIDDLE);
+        }
+    }
+
+    // press handling. Returns: -2 not for us, -1 handled (opened/closed), >=0 the preset picked
+    int press(double px, double py) {
+        const bool onButton = px >= x && px <= x + w && py >= y && py <= y + h;
+        if (!open) { if (onButton) { open = true; hover = -1; return -1; } return -2; }
+        open = false;
+        const int i = itemAt(px, py);
+        return i >= 0 ? i : -1;   // any click while open is ours (it closes the list)
+    }
+    bool motion(double px, double py) {
+        if (!open) return false;
+        const int i = itemAt(px, py);
+        if (i != hover) { hover = i; return true; }
+        return true;
+    }
+private:
+    int hover = -1;
+    int itemAt(double px, double py) const {
+        const float ly = y + h + 6 + 6;
+        if (px < x + 6 || px > x + listW - 6 || py < ly) return -1;
+        const int i = (int)((py - ly) / kItem);
+        return i < (int)list.size() ? i : -1;
+    }
+};
+
 // The StreamingIdiot logo (icon with the name beside it), drawn from the embedded PNG.
 // One per UI: the image belongs to that window's drawing context.
 class Logo {

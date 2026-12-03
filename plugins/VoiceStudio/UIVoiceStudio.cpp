@@ -35,6 +35,23 @@ static const char* const kStageAbout[kStages] = {
 };
 static const uint32_t kStageParam[kStages] = { vClean, vDeess, vCompress, vWarmth, vPresence, vWidth, vDepth, vReverb };
 
+// Suggested starting points. Anything a preset doesn't list goes back to its default.
+static std::vector<Preset> voicePresets() {
+    return {
+        { "Podcast Voice",      "clean, even, clear",       { {vClean,50}, {vDeess,50}, {vCompress,60}, {vWarmth,25}, {vBody,1.5f}, {vPresence,2}, {vAir,1.5f} } },
+        { "Livestream Mic",     "loud and steady on air",   { {vClean,70}, {vDeess,45}, {vCompress,72}, {vWarmth,20}, {vPresence,2.5f}, {vAir,1} } },
+        { "Noisy Room Rescue",  "fans, traffic, hum",       { {vClean,100}, {vDeess,40}, {vCompress,55}, {vLowCut,120}, {vPresence,3}, {vAir,-1} } },
+        { "Video Call Cleanup", "laptop or headset mic",    { {vClean,80}, {vDeess,50}, {vCompress,60}, {vLowCut,150}, {vBody,-2}, {vPresence,3} } },
+        { "Radio Announcer",    "big, close, punchy",       { {vClean,40}, {vDeess,60}, {vCompress,85}, {vWarmth,45}, {vBody,3}, {vPresence,2}, {vAir,2}, {vCompAttack,4}, {vCompRelease,100} } },
+        { "Warm Narration",     "audiobooks, voice-over",   { {vClean,40}, {vDeess,40}, {vCompress,45}, {vWarmth,35}, {vBody,2}, {vPresence,0.5f}, {vAir,0.5f}, {vDepth,10}, {vReverb,8}, {vRevLength,0.6f} } },
+        { "Gentle Polish",      "just a touch",             { {vClean,25}, {vDeess,30}, {vCompress,30}, {vWarmth,15}, {vPresence,1}, {vAir,1} } },
+        { "Singer: Pop Lead",   "bright, wide, roomy",      { {vClean,20}, {vDeess,55}, {vCompress,65}, {vWarmth,25}, {vPresence,2}, {vAir,3}, {vWidth,25}, {vDepth,15}, {vReverb,30}, {vRevLength,1.8f}, {vRevPreDelay,40} } },
+        { "Singer: Ballad",     "soft, spacious hall",      { {vClean,15}, {vDeess,45}, {vCompress,50}, {vWarmth,20}, {vAir,2.5f}, {vWidth,30}, {vDepth,30}, {vReverb,55}, {vRevLength,3.2f}, {vRevPreDelay,60} } },
+        { "Far Away (effect)",  "voice in another room",    { {vClean,30}, {vBody,-3}, {vAir,-3}, {vDepth,85}, {vReverb,40}, {vRevLength,1.2f} } },
+        { "Start Fresh",        "everything off",           { } },
+    };
+}
+
 static inline float tileX(int s) { return kTX + s * (kTW + kTGap); }
 static inline float tileCX(int s) { return tileX(s) + kTW * 0.5f; }
 
@@ -48,7 +65,11 @@ public:
         T.accent = Color(46, 226, 140); T.accent2 = Color(188, 232, 64);
         loadFonts(*this);
         surf.page = 1;
-        surf.onSet  = [this](uint32_t p, float v) { vals[p] = v; setParameterValue(p, v); repaint(); };
+        surf.onSet  = [this](uint32_t p, float v) { vals[p] = v; setParameterValue(p, v); rematch(); repaint(); };
+        menu.list = voicePresets();
+        menu.place(350, 22, 250, 36, 400);
+        for (uint32_t i = 0; i < kVoiceParamCount; ++i) { const VoiceParamInfo in = getVoiceParamInfo(i); defs[i] = in.def; settable[i] = !in.output; }
+        settable[vInput] = settable[vOutput] = false;   // presets leave your gain staging alone
         surf.onEdit = [this](uint32_t p, bool s)  { editParameter(p, s); };
 
         const float ky = kTY + 104;
@@ -80,6 +101,7 @@ public:
             const VoiceParamInfo info = getVoiceParamInfo(i);
             if (!info.output) { vals[i] = info.def; surf.setValue(i, info.def); }
         }
+        rematch();
     }
 
 protected:
@@ -96,6 +118,7 @@ protected:
         }
         if (index < kVoiceParamCount) vals[index] = value;
         surf.setValue(index, value);
+        rematch();
         repaint();
     }
 
@@ -110,12 +133,19 @@ protected:
         for (int s = 0; s < kStages; ++s) drawTile(s);
         drawBottom();
         surf.draw(*this);
+        menu.draw(*this);
+        menu.drawList(*this);
     }
 
     bool onMouse(const MouseEvent& ev) override
     {
         const double sc = drawScale();
         const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        if (ev.button == 1 && ev.press) {
+            const int r = menu.press(x, y);
+            if (r >= 0) applyPreset(r);
+            if (r != -2) { repaint(); return true; }
+        } else if (menu.open) return true;
         if (ev.button == 1 && ev.press && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
             surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
             repaint(); return true;
@@ -126,12 +156,14 @@ protected:
     bool onMotion(const MotionEvent& ev) override
     {
         const double sc = drawScale();
+        if (menu.motion(ev.pos.getX() / sc, ev.pos.getY() / sc)) { repaint(); return true; }
         if (surf.motion(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.mod)) { repaint(); return true; }
         return false;
     }
     bool onScroll(const ScrollEvent& ev) override
     {
         const double sc = drawScale();
+        if (menu.open) return true;
         if (surf.scroll(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.delta.getY(), ev.mod)) { repaint(); return true; }
         return false;
     }
@@ -140,7 +172,24 @@ private:
     Surface surf;
     Logo logo;
     float vals[kVoiceParamCount] = {};
+    PresetMenu menu;
+    float defs[kVoiceParamCount] = {};
+    bool settable[kVoiceParamCount] = {};
     float mNR = 0, mVad = 0, mComp = 0, mDe = 0, mPop = 0, mIn = -60, mOut = -60;
+
+    void rematch() { menu.match(vals, defs, settable, kVoiceParamCount); }
+
+    void applyPreset(int i)
+    {
+        const Preset& pr = menu.list[i];
+        for (uint32_t p = 0; p < kVoiceParamCount; ++p) {
+            if (!settable[p]) continue;
+            const float v = PresetMenu::valueFor(pr, p, defs[p]);
+            editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
+            vals[p] = v; surf.setValue(p, v);
+        }
+        rematch();
+    }
 
     static float smooth(float cur, float v) { return v > cur ? v : cur * 0.8f + v * 0.2f; }
 
