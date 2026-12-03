@@ -1,5 +1,7 @@
 // Measurement-mic calibration files (Dayton Audio UMM-6 / EMM-6 / iMM-6, miniDSP UMIK, generic .txt/.frd).
 //
+// Supported: Dayton Audio, miniDSP UMIK, REW .cal/.txt, .frd, CSV with a header row, and files
+// written with decimal commas.
 // Format: optional header lines (Dayton's first line is a quoted
 // "Sens Factor =-xx.xxdB, SERNO: nnnnnnn"; others use '*' or ';' comments),
 // then one point per line: frequency_Hz  dB  [phase - ignored].
@@ -35,7 +37,18 @@ inline std::vector<Point> parse(const std::string& text) {
         if (i == std::string::npos) continue;
         const char c = line[i];
         if (!(std::isdigit((unsigned char)c) || c == '.' || c == '+')) continue;
-        for (char& ch : line) if (ch == ',' || ch == ';' || ch == '\t') ch = ' ';
+        // Decimal commas (Windows set to e.g. German) vs comma separators:
+        // a line with no '.' that also uses ';', tab or space between fields has decimal commas,
+        // unless the comma is followed by a space ("20, -1.5" / "20, -1").
+        const bool hasDot = line.find('.') != std::string::npos;
+        const bool otherSep = line.find(';') != std::string::npos || line.find('\t') != std::string::npos ||
+                              line.find(' ', i) != std::string::npos;
+        const bool commaSpace = line.find(", ") != std::string::npos;
+        const bool decimalComma = !hasDot && otherSep && !commaSpace && line.find(',') != std::string::npos;
+        for (char& ch : line) {
+            if (ch == ',') ch = decimalComma ? '.' : ' ';
+            else if (ch == ';' || ch == '\t') ch = ' ';
+        }
         const char* s = line.c_str() + i;
         char* e1 = nullptr; char* e2 = nullptr;
         const double f = std::strtod(s, &e1);

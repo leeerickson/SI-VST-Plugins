@@ -25,7 +25,7 @@ static Desc roomDesc(uint32_t i) {
     return { p.min, p.max, p.def, false, p.toggle, i == rMaxCut ? "dB-" : p.unit };
 }
 
-enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003, kBtnExportApo = 1004, kBtnAddSpot = 1005 };
+enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003, kBtnExportApo = 1004, kBtnAddSpot = 1005, kBtnFlipCal = 1006 };
 
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 // mic picker (step 1) and its pop-up list
@@ -74,8 +74,9 @@ public:
         surf.add(kKnob, rHighLimit,   x, y, 18, 0, "Highest note", roomDesc(rHighLimit), T.ink, 2); x += dx;
         surf.add(kKnob, rMaxBoost,    x, y, 18, 0, "Max boost",    roomDesc(rMaxBoost), T.band[1], 2); x += dx;
         surf.add(kKnob, rMaxCut,      x, y, 18, 0, "Max cut",      roomDesc(rMaxCut), T.band[1], 2);
-        surf.add(kButton, kBtnLoadCal,  764, 86, 156, 30, "Load mic calibration", roomDesc(rEqOn), T.ink, 2);
-        surf.add(kButton, kBtnClearCal, 764, 150, 156, 24, "Remove calibration", roomDesc(rEqOn), T.inkSoft, 2);
+        surf.add(kButton, kBtnLoadCal,  764, 86, 156, 30, "Load mic file", roomDesc(rEqOn), T.ink, 2);
+        surf.add(kButton, kBtnClearCal, 764, 150, 74, 24, "Remove", roomDesc(rEqOn), T.inkSoft, 2);
+        surf.add(kButton, kBtnFlipCal,  846, 150, 74, 24, "Flip sign", roomDesc(rEqOn), T.inkSoft, 2);
         for (int k = 0; k < kRoomBands; ++k)
             surf.add(kVSlider, rBandBase + k, kEqX + k * kEqStep - 8, kEqY, 16, kEqH, "", roomDesc(rBandBase + k), T.band[1], 2);
 
@@ -124,6 +125,7 @@ protected:
         if (std::strcmp(key, "mic_cal") != 0) return;
         std::string name; float v[kRoomBands];
         calName = miccal::decode(value, name, v) ? name : std::string();
+        if (!calName.empty()) for (int k = 0; k < kRoomBands; ++k) calVals[k] = v[k];
         calError.clear();
         repaint();
     }
@@ -143,6 +145,7 @@ protected:
             repaint(); return;
         }
         calName = miccal::baseName(filename);
+        for (int k = 0; k < kRoomBands; ++k) calVals[k] = v[k];
         calError.clear();
         setState("mic_cal", miccal::encode(calName, v).c_str());
         repaint();
@@ -209,6 +212,11 @@ protected:
             }
             return true;
         }
+        if (surf.page == 1 && ev.press && ev.button == 1 && x >= kCalLinkX0 && x <= kCalLinkX1 && y >= kCalLinkY0 && y <= kCalLinkY1) {
+            browsingExport = false;
+            openCalBrowser();
+            return true;
+        }
         if (surf.page == 1 && ev.press && ev.button == 1 && y >= kPickY && y <= kPickY + kPickH) {
             if (x >= kMicPickX && x <= kMicPickX + kPickW) {
                 lists[0] = MicCapture::listDevices(); openPicker = 0; repaint(); return true;
@@ -233,7 +241,10 @@ protected:
     bool onMotion(const MotionEvent& ev) override
     {
         const double sc = drawScale();
-        if (surf.motion(ev.pos.getX() / sc, ev.pos.getY() / sc, ev.mod)) { repaint(); return true; }
+        const double x = ev.pos.getX() / sc, y = ev.pos.getY() / sc;
+        const bool hot = surf.page == 1 && openPicker < 0 && x >= kCalLinkX0 && x <= kCalLinkX1 && y >= kCalLinkY0 && y <= kCalLinkY1;
+        if (hot != calLinkHot) { calLinkHot = hot; repaint(); }
+        if (surf.motion(x, y, ev.mod)) { repaint(); return true; }
         return false;
     }
     bool onScroll(const ScrollEvent& ev) override
@@ -268,6 +279,15 @@ private:
     int status = kStatusIdle, idleTicks = 0;
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
+    float calVals[kRoomBands] = {};
+    // step 1's "Add mic file" link
+    static constexpr float kCalLinkX0 = 206, kCalLinkX1 = 308, kCalLinkY0 = 92, kCalLinkY1 = 116;
+    bool calLinkHot = false;
+    void openCalBrowser() {
+        DISTRHO_NAMESPACE::FileBrowserOptions opts;
+        opts.title = "Choose your mic's calibration file (.txt, .cal, .frd, .csv)";
+        openFileBrowser(opts);
+    }
     bool browsingExport = false;        // the open file dialog is the export (save) dialog
     std::string exportMsg; bool exportOk = false, msgIsHint = false;
     std::string micDevice;               // "" = DAW sidechain
@@ -417,8 +437,14 @@ private:
         stepCard(332, 2, "Set the volume", levelSet);
         stepCard(640, 3, "Measure", status == kStatusDone);
 
+        // mic calibration: one click from step 1
         if (!calName.empty())
-            Surface::text(*this, 304, 104, "Calibrated", 12, T.band[2], true, ALIGN_RIGHT | ALIGN_MIDDLE);
+            Surface::text(*this, 304, 104, calLinkHot ? "Change file" : "Calibrated", 12, T.band[2], true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        else {
+            Surface::text(*this, 304, 104, "Add mic file", 12, calLinkHot ? T.ink : T.band[1], true, ALIGN_RIGHT | ALIGN_MIDDLE);
+            beginPath(); moveTo(304 - 61, 112.5f); lineTo(304, 112.5f);
+            strokeColor(calLinkHot ? T.ink : Color(T.band[1], T.well, 0.4f)); strokeWidth(1.f); stroke();
+        }
         // step 1: mic meter
         drawPicker(0);
         const float mn = std::fmax(0.f, std::fmin(1.f, (micLvl + 80.f) / 80.f));
@@ -734,9 +760,18 @@ private:
             else { setParameterValue(rMeasure, 0.f); setParameterValue(rMeasure, 1.f); }
             addingSpot = true;   // set after the request: the "Stop/Start over" path clears it
         } else if (id == kBtnLoadCal) {
-            DISTRHO_NAMESPACE::FileBrowserOptions opts;
-            opts.title = "Choose your mic calibration file (.txt)";
-            openFileBrowser(opts);
+            browsingExport = false;
+            openCalBrowser();
+        } else if (id == kBtnFlipCal) {
+            // Some makers publish the correction instead of the mic's response; flip it if highs come out wrong
+            if (!calName.empty()) {
+                for (int k = 0; k < kRoomBands; ++k) calVals[k] = -calVals[k];
+                const std::string tag = " (flipped)";
+                if (calName.size() > tag.size() && calName.compare(calName.size() - tag.size(), tag.size(), tag) == 0)
+                    calName.erase(calName.size() - tag.size());
+                else calName += tag;
+                setState("mic_cal", miccal::encode(calName, calVals).c_str());
+            }
         } else if (id == kBtnExportApo) {
             if (!anyCorrection()) { exportMsg = "Measure your room first."; exportOk = false; msgIsHint = true; repaint(); return; }
             DISTRHO_NAMESPACE::FileBrowserOptions opts;

@@ -274,6 +274,29 @@ int main() {
         check(m.raw[k80] > 4.0f && m.raw[k80] < 9.0f, "Engine raw measurement shows the 80 Hz boom (dB)", m.raw[k80]);
     }
 
+    // Calibration file formats
+    {
+        auto parsedOk = [](const std::string& txt, double f, double expectDb) {
+            const auto pts = miccal::parse(txt);
+            if (pts.size() < 3) return false;
+            return std::fabs(miccal::at(pts, f) - expectDb) < 0.01;
+        };
+        const std::string minidsp = "\"Sens Factor =-1.379dB, SESNO: 7012345\"\n20.000\t-0.53\n1000.0\t0.00\n10000.0\t1.25\n20000.0\t2.10\n";
+        const std::string rew = "* REW cal file\n* comment line\n20 -0.5\n1000 0\n10000 1.25\n";
+        const std::string frd = "; frd export\n20.0 -0.5 12.0\n1000.0 0.0 3.0\n10000.0 1.25 -40.0\n";
+        const std::string csv = "Frequency,Gain\n20,-0.5\n1000,0\n10000,1.25\n";
+        const std::string german = "20;-0,5\n1000;0,0\n10000;1,25\n";
+        const std::string germanTab = "20\t-0,5\n1000\t0\n10000\t1,25\n";
+        const std::string commaSpace = "20, -0.5\n1000, 0\n10000, 1.25\n";
+        check(parsedOk(minidsp, 10000, 1.25), "Cal: miniDSP UMIK file", 1);
+        check(parsedOk(rew, 10000, 1.25), "Cal: REW file with * comments", 1);
+        check(parsedOk(frd, 10000, 1.25), "Cal: .frd with phase column", 1);
+        check(parsedOk(csv, 10000, 1.25), "Cal: CSV with a header row", 1);
+        check(parsedOk(german, 10000, 1.25), "Cal: decimal commas with semicolons", 1);
+        check(parsedOk(germanTab, 10000, 1.25), "Cal: decimal commas with tabs", 1);
+        check(parsedOk(commaSpace, 10000, 1.25), "Cal: 'freq, dB' with a space after the comma", 1);
+    }
+
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;
 }
