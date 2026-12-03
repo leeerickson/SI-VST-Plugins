@@ -49,6 +49,15 @@ Flattens your speakers and room with pink noise and a measurement mic. Put it **
 
 **Mic calibration:** measurement mics come with a calibration file that describes the mic's own small errors. For a Dayton Audio UMM-6, download yours from daytonaudio.com using the serial number on the mic. In Room EQ, open **Detailed** and click **Load mic calibration**, then pick the `.txt` file. Step 1 will show "Calibrated", and every measurement after that subtracts the mic's error. The file is saved with your project. The same format works for Dayton EMM-6 / iMM-6 and miniDSP UMIK files.
 
+**Use the correction for all of Windows (Equalizer APO):** Room EQ only corrects audio that passes through your DAW. To correct everything your PC plays (YouTube, Spotify, games, calls), export the correction to [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), a free tool that applies an EQ to all Windows audio before it reaches the sound card.
+
+1. Install Equalizer APO. During setup, tick the output device your speakers are on, then restart Windows.
+2. Measure your room in Room EQ as above.
+3. Click **Use in all of Windows** and save the file. The save window opens in Equalizer APO's config folder (`C:\Program Files\EqualizerAPO\config`). Keep the name `StreamingIdiot-RoomEQ.txt`. If Windows won't let you save there, save to Documents and copy the file into that folder.
+4. Open Equalizer APO's **Configuration Editor**, click the **+** button, choose *Control > Include (Include configuration file)* and pick `StreamingIdiot-RoomEQ.txt`. Save. Or open `config.txt` in Notepad and add the line `Include: StreamingIdiot-RoomEQ.txt`.
+
+The exported file uses the same 32 filters as the plugin, scaled by **Strength**, with a preamp that lowers the volume by the largest boost so nothing clips. Re-export whenever you measure again; Equalizer APO picks up the change straight away. Don't use both at once: bypass Room EQ in your DAW while Equalizer APO is correcting the same speakers, or the correction is applied twice. Turn the correction off in Equalizer APO when you record or export audio from other apps.
+
 Detailed settings:
 - **Low Limit / High Limit:** bands outside your speakers' real range are left alone (they're shaded in the UI), so the EQ never tries to force bass out of small speakers.
 - **Max Boost / Max Cut:** boosts are limited (6 dB by default) because deep dips from room reflections can't be fixed by boosting. Cuts can go deeper.

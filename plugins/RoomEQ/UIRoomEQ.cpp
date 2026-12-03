@@ -7,7 +7,9 @@
 #include "MicCal.hpp"
 #include "MicCapture.hpp"
 #include "SelfMeasure.hpp"
+#include "EqApoExport.hpp"
 #include <fstream>
+#include <sys/stat.h>
 #include <sstream>
 
 START_NAMESPACE_DISTRHO
@@ -19,7 +21,7 @@ static Desc roomDesc(uint32_t i) {
     return { p.min, p.max, p.def, false, p.toggle, i == rMaxCut ? "dB-" : p.unit };
 }
 
-enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003 };
+enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal = 1002, kBtnClearCal = 1003, kBtnExportApo = 1004 };
 
 static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
 // mic picker (step 1) and its pop-up list
@@ -54,7 +56,8 @@ public:
         surf.add(kButton, kBtnMeasure, 662, 132, 250, 42, "Measure my room", roomDesc(rMeasure), T.ink, 1);
         surf.add(kKnob, rAmount,     420, 532, 22, 0, "Strength", roomDesc(rAmount), T.band[1], 1);
         surf.add(kKnob, rOutputTrim, 540, 532, 22, 0, "Output",   roomDesc(rOutputTrim), T.ink, 1);
-        surf.add(kButton, kBtnResetEq, 788, 518, 148, 32, "Clear correction", roomDesc(rEqOn), T.inkSoft, 1);
+        surf.add(kButton, kBtnExportApo, 788, 514, 148, 32, "Use in all of Windows", roomDesc(rEqOn), T.ink, 1);
+        surf.add(kButton, kBtnResetEq, 788, 554, 148, 28, "Clear correction", roomDesc(rEqOn), T.inkSoft, 1);
 
         // ---- detailed view ----
         float x = 84.f; const float y = 124.f, dx = 124.f;
@@ -113,7 +116,10 @@ protected:
 
     void uiFileBrowserSelected(const char* filename) override
     {
+        const bool exporting = browsingExport;
+        browsingExport = false;
         if (!filename) return;
+        if (exporting) { writeApoFile(filename); return; }
         std::ifstream f(filename, std::ios::binary);
         std::stringstream ss; ss << f.rdbuf();
         float v[kRoomBands];
@@ -230,6 +236,8 @@ private:
     int status = kStatusIdle, idleTicks = 0;
     float progress = 0.f, micLvl = -90.f;
     std::string calName, calError;
+    bool browsingExport = false;        // the open file dialog is the export (save) dialog
+    std::string exportMsg; bool exportOk = false;
     std::string micDevice;               // "" = DAW sidechain
     std::string outDevice;               // "" = default speakers
     std::vector<std::string> lists[2];   // 0: microphones, 1: speakers
@@ -375,6 +383,8 @@ private:
         // bottom row
         Surface::text(*this, 32, 520, "Strength scales the whole correction.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::text(*this, 32, 538, "Bypass Room EQ when you export a mix.", 13, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (!exportMsg.empty())
+            Surface::text(*this, 32, 558, exportMsg.c_str(), 12, exportOk ? T.band[2] : T.onAir, true, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     void drawMeasureProgress()
@@ -497,6 +507,16 @@ private:
             DISTRHO_NAMESPACE::FileBrowserOptions opts;
             opts.title = "Choose your mic calibration file (.txt)";
             openFileBrowser(opts);
+        } else if (id == kBtnExportApo) {
+            if (!anyCorrection()) { exportMsg = "Measure your room first."; exportOk = false; repaint(); return; }
+            DISTRHO_NAMESPACE::FileBrowserOptions opts;
+            opts.saving = true;
+            opts.defaultName = afx::eqapo::kDefaultFileName;
+            opts.title = "Save for Equalizer APO (its config folder)";
+            struct stat st;
+            if (stat(afx::eqapo::kWindowsConfigDir, &st) == 0) opts.startDir = afx::eqapo::kWindowsConfigDir;
+            browsingExport = true;
+            if (!openFileBrowser(opts)) browsingExport = false;
         } else if (id == kBtnClearCal) {
             if (!calName.empty()) { calName.clear(); calError.clear(); setState("mic_cal", ""); }
         } else if (id == kBtnResetEq) {
@@ -509,6 +529,22 @@ private:
             }
             haveMeasurement = false;
         }
+        repaint();
+    }
+
+    void writeApoFile(std::string path)
+    {
+        const size_t slash = path.find_last_of("/\\");
+        if (path.find('.', slash == std::string::npos ? 0 : slash) == std::string::npos) path += ".txt";
+        float g[kRoomBands];
+        for (int k = 0; k < kRoomBands; ++k) g[k] = vals[rBandBase + k];
+        const std::string cfg = afx::eqapo::makeConfig(g, vals[rAmount], vals[rOutputTrim], calName.c_str());
+        std::ofstream f(path, std::ios::binary | std::ios::trunc);
+        f << cfg;
+        f.close();
+        exportOk = (bool)f;
+        if (exportOk) exportMsg = "Saved. Now turn it on in Equalizer APO.";
+        else          exportMsg = "Couldn't save there. Try Documents.";
         repaint();
     }
 

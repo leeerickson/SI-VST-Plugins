@@ -1,6 +1,9 @@
 // Offline tests for Room EQ: simulate a lumpy speaker/room, measure, correct, re-measure
 #include "../common/RoomEqDSP.hpp"
 #include "../common/MicCal.hpp"
+#include "../common/EqApoExport.hpp"
+#include <sstream>
+#include <clocale>
 #include <string>
 #include <cstdio>
 #include <vector>
@@ -176,6 +179,43 @@ int main() {
         RoomEqEngine ref; ref.setSampleRate(FS);
         const double d = ref.eqResponseDb(with, 28) - ref.eqResponseDb(without, 28);
         check(std::fabs(d - cal[28]) < 1.2, "Cal removes the mic's error at 10k (EQ response change vs cal, dB)", d);
+    }
+
+    // Equalizer APO export: the PK lines rebuild the same curve the plugin applies
+    {
+        float g[kRoomBands] = {};
+        g[3] = 4.0f; g[10] = -6.5f; g[17] = 2.2f; g[24] = -3.0f; g[29] = 5.9f; g[5] = 0.02f; // last one is "off"
+        std::setlocale(LC_NUMERIC, "de_DE.UTF-8");   // a comma-decimal host must not change the file
+        const std::string cfg = eqapo::makeConfig(g, 50.f, -1.f, "UMM-6 123456.txt");
+        std::setlocale(LC_NUMERIC, "C");
+        std::istringstream in(cfg); std::string line;
+        double preamp = 99; int filters = 0; bool commas = false;
+        float back[kRoomBands] = {};
+        while (std::getline(in, line)) {
+            if (line.rfind("Preamp:", 0) == 0) preamp = std::atof(line.c_str() + 7);
+            if (line.rfind("Filter", 0) == 0) {
+                ++filters;
+                if (line.find(',') != std::string::npos) commas = true;
+                double fc = 0, gain = 0, q = 0;
+                std::sscanf(line.c_str() + line.find("Fc"), "Fc %lf Hz Gain %lf dB Q %lf", &fc, &gain, &q);
+                int best = 0;
+                for (int k = 1; k < kRoomBands; ++k)
+                    if (std::fabs(std::log(roomBandFreq(k) / fc)) < std::fabs(std::log(roomBandFreq(best) / fc))) best = k;
+                back[best] = (float)gain;
+                if (std::fabs(q - RoomEqEngine::kEqQ) > 1e-6) commas = true;
+            }
+        }
+        check(filters == 5, "APO export writes one PK filter per active band", filters);
+        check(!commas, "APO export uses '.' decimals and the plugin's Q (1 = ok)", commas ? 0 : 1);
+        RoomEqEngine e; e.setSampleRate(48000.0);
+        float half[kRoomBands]; for (int k = 0; k < kRoomBands; ++k) half[k] = std::round(g[k] * 5.f) / 10.f;
+        double worst = 0;
+        for (int k = 0; k < kRoomBands; ++k) worst = std::max(worst, std::fabs(e.eqResponseDb(back, k) - e.eqResponseDb(half, k)));
+        check(worst < 0.15, "APO curve matches the plugin at 50% strength (max dB error)", worst);
+        const double pk = eqapo::peakBoostDb(half);
+        check(std::fabs(preamp - (-1.0 - pk)) < 0.06 && preamp < -1.0, "APO preamp = trim minus the highest boost (dB)", preamp);
+        check(eqapo::fmt(-0.04, 1) == "0.0" && eqapo::fmt(-2.25, 1) == "-2.3" && eqapo::fmt(80.6, 1) == "80.6",
+              "APO number formatting (1 = ok)", 1);
     }
 
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
