@@ -289,6 +289,29 @@ private:
     }
 };
 
+// Plugin name in white on a rounded badge filled with the logo's gradient
+// (orange -> magenta -> purple). NanoVG gradients have two stops, so the badge is
+// filled in two halves that meet at magenta. Returns the badge width.
+inline float titleBadge(NanoVG& g, float x, float cy, const char* name, float h = 34.f) {
+    g.fontFace(kFontBold); g.fontSize(h * 0.58f);
+    DGL_NAMESPACE::Rectangle<float> r;
+    g.textBounds(0, 0, name, nullptr, r);
+    const float pad = h * 0.5f, w = r.getWidth() + pad * 2.f, y = cy - h * 0.5f, mid = x + w * 0.5f;
+    const Color orange(244, 118, 64), magenta(214, 58, 170), purple(118, 52, 240);
+    g.beginPath(); g.roundedRect(x, y + 2, w, h, h * 0.5f); g.fillColor(Color(0, 0, 0, 0.14f)); g.fill();   // soft drop
+    g.scissor(x, y, mid - x + 1.5f, h);   // halves overlap so no seam shows
+    g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(x, y, mid, y, orange, magenta)); g.fill();
+    g.scissor(mid - 0.5f, y, x + w - mid + 0.5f, h);
+    g.beginPath(); g.roundedRect(x, y, w, h, h * 0.5f); g.fillPaint(g.linearGradient(mid, y, x + w, y, magenta, purple)); g.fill();
+    g.resetScissor();
+    // light top edge, like the gloss on the logo's camera body
+    g.beginPath(); g.roundedRect(x + 1, y + 1, w - 2, h * 0.5f, h * 0.25f); g.fillColor(Color(255, 255, 255, 0.10f)); g.fill();
+    g.fontFace(kFontBold); g.fontSize(h * 0.58f); g.textAlign(NanoVG::ALIGN_CENTER | NanoVG::ALIGN_MIDDLE);
+    g.fillColor(Color(0, 0, 0, 0.18f)); g.text(x + w * 0.5f, cy + 2, name, nullptr);
+    g.fillColor(Color(255, 255, 255)); g.text(x + w * 0.5f, cy + 1, name, nullptr);
+    return w;
+}
+
 // The StreamingIdiot logo (icon with the name beside it), drawn from the embedded PNG.
 // One per UI: the image belongs to that window's drawing context.
 class Logo {

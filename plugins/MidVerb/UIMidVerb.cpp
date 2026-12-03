@@ -57,8 +57,8 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
-        Surface::text(*this, 32, 39, "Mid Verb", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        logo.draw(*this, 142, 41, 30);
+        logo.draw(*this, 28, 40, 30);
+        titleBadge(*this, 168, 40, "Mid Verb");
         drawBand();
         surf.draw(*this);
     }

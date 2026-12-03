@@ -128,9 +128,8 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         beginPath(); rect(0, 0, W, H); fillColor(T.plate); fill();
-
-        Surface::text(*this, 32, 39, "Audio Fixer", 26, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
-        logo.draw(*this, 166, 41, 30);
+        logo.draw(*this, 28, 40, 30);
+        titleBadge(*this, 168, 40, "Audio Fixer");
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
         if (surf.page == 1) drawSimple(); else drawDetailed();
