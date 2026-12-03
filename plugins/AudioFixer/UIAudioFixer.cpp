@@ -155,10 +155,11 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         background(*this, W, H);
+        surf.grain(*this);
         pluginLogo(*this, 16, 40, "AUDIO", "FIXER", kGlyphFixer);
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
-        if (surf.page == 1) drawSimple(); else drawDetailed();
+        if (surf.page == 1) { drawSimple(); Surface::glass(*this, kStageX, kStageY, kStageW, kStageH, 18.f); } else drawDetailed();
         surf.draw(*this);
         if (surf.page == 1) drawLoudness(); else drawLiveDetail();
         menu.draw(*this);
@@ -329,7 +330,7 @@ private:
     // and compression presses the shape down from a lid, leaving an outline of what was taken.
     void drawSimple()
     {
-        Surface::well(*this, kStageX, kStageY, kStageW, kStageH, 18.f);
+        Surface::screen(*this, kStageX, kStageY, kStageW, kStageH, 18.f);
         static const char* names[4] = { "Lows", "Low mids", "High mids", "Highs" };
         const float slot = kStageW / 4.f;
         const float baseY = kStageY + kStageH - 46.f;     // floor of the shapes

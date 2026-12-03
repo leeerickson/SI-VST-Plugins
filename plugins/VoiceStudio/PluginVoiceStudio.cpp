@@ -1,5 +1,6 @@
 // Voice Studio - DPF plugin wrapper
 #include "DistrhoPlugin.hpp"
+#include "Version.hpp"
 #include "VoiceStudioDSP.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
@@ -29,7 +30,7 @@ protected:
     const char* getMaker() const override       { return "StreamingIdiot"; }
     const char* getHomePage() const override    { return "https://streamingidiot.com"; }
     const char* getLicense() const override     { return "GPL-3.0-or-later"; }
-    uint32_t getVersion() const override        { return d_version(1, 0, 0); }
+    uint32_t getVersion() const override        { return d_version(SI_VERSION_MAJOR, SI_VERSION_MINOR, SI_VERSION_PATCH); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
     {

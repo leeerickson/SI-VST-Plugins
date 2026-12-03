@@ -214,6 +214,7 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         background(*this, W, H);
+        surf.grain(*this);
         pluginLogo(*this, 16, 40, "ROOM", "EQ", kGlyphRoom);
         Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
 
@@ -541,6 +542,7 @@ private:
         Surface::text(*this, 662, 186, msg, 12, mc, status != kStatusIdle, ALIGN_LEFT | ALIGN_MIDDLE);
 
         drawChart();
+        Surface::glass(*this, kChX - Surface::kBezel, kChY - Surface::kBezel, kChW + 2 * Surface::kBezel, kChH + 2 * Surface::kBezel, 22.f);
 
         // bottom row
         Surface::text(*this, 32, kTgY + kTgH * 0.5f + 1, "Target", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -614,15 +616,8 @@ private:
     void drawChart()
     {
         const float x0 = fx(20), x1 = fx(20000), y0 = dy(15), y1 = dy(-15), zy = dy(0);
-        // the screen: dark glass set into the plate, with a light lip around it
-        beginPath(); roundedRect(kChX - 1, kChY - 1, kChW + 2, kChH + 2, 19); fillColor(Color(255, 255, 255, 0.18f)); fill();
-        beginPath(); roundedRect(kChX, kChY, kChW, kChH, 18);
-        fillPaint(linearGradient(0, kChY, 0, kChY + kChH, scrTop(), scrBot())); fill();
-        beginPath(); roundedRect(kChX, kChY, kChW, kChH, 18);
-        fillPaint(boxGradient(kChX, kChY, kChW, kChH, 18, 26, Color(0, 0, 0, 0.f), Color(0, 0, 0, 0.35f))); fill();
-        // faint glare across the top
-        beginPath(); roundedRect(kChX + 2, kChY + 2, kChW - 4, kChH * 0.42f, 16);
-        fillPaint(linearGradient(0, kChY, 0, kChY + kChH * 0.42f, Color(255, 255, 255, 0.045f), Color(255, 255, 255, 0.f))); fill();
+        // the screen: the shared glass display, its bezel just outside the chart area
+        Surface::screen(*this, kChX - Surface::kBezel, kChY - Surface::kBezel, kChW + 2 * Surface::kBezel, kChH + 2 * Surface::kBezel, 22.f);
 
         // bands outside the speakers' range: darker, left alone
         const float lo = vals[rLowLimit], hi = vals[rHighLimit];

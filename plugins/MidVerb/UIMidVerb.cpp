@@ -80,8 +80,10 @@ protected:
     {
         const float W = DISTRHO_UI_DEFAULT_WIDTH, H = DISTRHO_UI_DEFAULT_HEIGHT;
         background(*this, W, H);
+        surf.grain(*this);
         pluginLogo(*this, 16, 40, "MID", "VERB", kGlyphVerb);
         drawBand();
+        Surface::glass(*this, kWX, kWY, kWW, kWH, 18.f);
         surf.draw(*this);
         menu.draw(*this);
         menu.drawList(*this);
@@ -223,7 +225,7 @@ private:
 
     void drawBand()
     {
-        Surface::well(*this, kWX, kWY, kWW, kWH, 18.f);
+        Surface::screen(*this, kWX, kWY, kWW, kWH, 18.f);
         char wl[32];
         if (wet <= -59.f) std::snprintf(wl, sizeof wl, "Reverb  silent"); else std::snprintf(wl, sizeof wl, "Reverb  %.1f dB", wet);
         Surface::text(*this, kWX + kWW - 20, kWY + 22, wl, 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
@@ -251,7 +253,7 @@ private:
         }
         lineTo(kPlotX1, kPlotBot);
         closePath();
-        fillColor(Color(T.accent, T.well, 0.78f - 0.38f * glow)); fill();
+        fillPaint(linearGradient(0, kPlotTop, 0, kPlotBot, withAlpha(T.accent, 0.34f + 0.30f * glow), withAlpha(T.accent, 0.06f + 0.10f * glow))); fill();
         beginPath();
         for (int i = 0; i <= steps; ++i) {
             const double f = 20.0 * std::pow(1000.0, i / double(steps));

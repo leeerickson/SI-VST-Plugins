@@ -94,8 +94,10 @@ protected:
     void onNanoDisplay() override
     {
         background(*this, kW, kH);
+        surf.grain(*this);
         pluginLogo(*this, 16, 40, "UP", "MIXER", kGlyphUpmix, 44.f, true);
         drawSpace();
+        Surface::glass(*this, kVX, kVY, kVW, kVH, 18.f);
         Surface::well(*this, kPX, kPY, kPW, kPH, 18.f);
         drawMeters();
         surf.draw(*this);
@@ -194,7 +196,7 @@ private:
     // ---------- the space ----------
     void drawSpace()
     {
-        Surface::well(*this, kVX, kVY, kVW, kVH, 18.f);
+        Surface::screen(*this, kVX, kVY, kVW, kVH, 18.f);
         const int e = env();
         const bool outdoor = e >= 7;
         const float cx = kVX + kVW * 0.5f;

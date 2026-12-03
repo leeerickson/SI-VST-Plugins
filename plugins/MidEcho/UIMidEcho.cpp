@@ -100,9 +100,12 @@ protected:
     void onNanoDisplay() override
     {
         background(*this, kW, kH);
+        surf.grain(*this);
         pluginLogo(*this, 16, 40, "MID", "ECHO", kGlyphEcho);
         drawBand();
         drawMap();
+        Surface::glass(*this, kWX, kWY, kWW, kWH, 18.f);
+        Surface::glass(*this, kMX, kMY, kMW, kMH, 18.f);
         surf.draw(*this);
         menu.draw(*this);
         menu.drawList(*this);
@@ -243,7 +246,7 @@ private:
 
     void drawBand()
     {
-        Surface::well(*this, kWX, kWY, kWW, kWH, 18.f);
+        Surface::screen(*this, kWX, kWY, kWW, kWH, 18.f);
         Surface::text(*this, kWX + 20, kWY + 24, "Echo band", 14, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::text(*this, kWX + kWW - 20, kWY + 24, "drag the handles", 12, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
 
@@ -260,7 +263,7 @@ private:
         beginPath(); moveTo(kPlotX0, kPlotBot);
         for (int i = 0; i <= steps; ++i) { const double f = 20.0 * std::pow(1000.0, i / double(steps)); lineTo(xAt(f), yAt(bandDb(f))); }
         lineTo(kPlotX1, kPlotBot); closePath();
-        fillColor(Color(T.accent, T.well, 0.80f - 0.40f * glow)); fill();
+        fillPaint(linearGradient(0, kPlotTop, 0, kPlotBot, withAlpha(T.accent, 0.34f + 0.30f * glow), withAlpha(T.accent, 0.06f + 0.10f * glow))); fill();
         beginPath();
         for (int i = 0; i <= steps; ++i) {
             const double f = 20.0 * std::pow(1000.0, i / double(steps));
@@ -282,7 +285,7 @@ private:
     // ---------- echo map ----------
     void drawMap()
     {
-        Surface::well(*this, kMX, kMY, kMW, kMH, 18.f);
+        Surface::screen(*this, kMX, kMY, kMW, kMH, 18.f);
         const double ms = echoMs();
         char head[64];
         if (vals[meSync] > 0.5f) {
