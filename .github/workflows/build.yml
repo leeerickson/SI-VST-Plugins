@@ -135,7 +135,7 @@ jobs:
             # release was created on github.com first: attach the files and fill in empty notes
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
             body=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body)
-            [ -z "$body" ] && gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md
+            if [ -z "$body" ]; then gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md; fi
           else
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "StreamingIdiot Plugins $TAG" --notes-file notes.md "${files[@]}"
           fi
