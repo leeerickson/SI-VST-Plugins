@@ -19,6 +19,7 @@
 #include <cstring>
 #include <algorithm>
 #include "RoomParams.hpp"
+#include "RoomSweep.hpp"
 
 namespace miccal {
 
@@ -84,26 +85,63 @@ inline bool toBands(const std::vector<Point>& p, float* out) {
     return true;
 }
 
-// State string: "<file name>|v1,v2,...,v32"  (empty = no calibration)
-inline std::string encode(const std::string& name, const float* v) {
+static constexpr int kGridN = afx::sweep::kGridN;
+
+// The mic's error on Room EQ's 1/24-octave measurement grid (each point averaged over its cell)
+inline bool toGrid(const std::vector<Point>& p, float* out) {
+    if (p.size() < 10 || p.back().f < 5000.0 || p.front().f > 200.0) return false;
+    for (int i = 0; i < kGridN; ++i) {
+        const double fc = afx::sweep::gridFreq(i), lo = fc * std::pow(2.0, -1.0 / 48), hi = fc * std::pow(2.0, 1.0 / 48);
+        double sum = 0; const int n = 8;
+        for (int j = 0; j < n; ++j) sum += at(p, lo * std::pow(hi / lo, (j + 0.5) / n));
+        out[i] = (float)(sum / n);
+    }
+    return true;
+}
+
+// State string: "<file name>|G|v1,...,v240" (grid). Older projects saved "<file name>|v1,...,v32" (bands);
+// those are still read and spread onto the grid.
+inline std::string encode(const std::string& name, const float* grid) {
     std::string s = name;
     for (char& ch : s) if (ch == '|') ch = '_';
-    s += '|';
-    char buf[24];
-    for (int k = 0; k < kRoomBands; ++k) { std::snprintf(buf, sizeof buf, k ? ",%.3f" : "%.3f", v[k]); s += buf; }
+    s += "|G|";
+    for (int i = 0; i < kGridN; ++i) {
+        if (i) s += ',';
+        const long v = std::lround(grid[i] * 1000.f);
+        s += (v < 0 ? "-" : "") + std::to_string(std::labs(v) / 1000) + ".";
+        std::string fr = std::to_string(std::labs(v) % 1000); while (fr.size() < 3) fr = "0" + fr;
+        s += fr;
+    }
     return s;
 }
-inline bool decode(const char* str, std::string& name, float* v) {
+
+namespace detail {
+inline bool readList(const char* s, float* v, int n) {
+    for (int k = 0; k < n; ++k) {
+        bool neg = false; if (*s == '-') { neg = true; ++s; } else if (*s == '+') ++s;
+        if (!((*s >= '0' && *s <= '9') || *s == '.')) return false;
+        double x = 0; while (*s >= '0' && *s <= '9') x = x * 10 + (*s++ - '0');
+        if (*s == '.') { ++s; double sc = 0.1; while (*s >= '0' && *s <= '9') { x += (*s++ - '0') * sc; sc *= 0.1; } }
+        v[k] = (float)(neg ? -x : x);
+        if (k + 1 < n) { if (*s != ',') return false; ++s; }
+    }
+    return true;
+}
+}
+
+inline bool decode(const char* str, std::string& name, float* grid) {
     if (!str || !*str) return false;
     const char* bar = std::strchr(str, '|');
     if (!bar) return false;
     name.assign(str, bar - str);
     const char* s = bar + 1;
-    for (int k = 0; k < kRoomBands; ++k) {
-        char* e = nullptr;
-        v[k] = std::strtof(s, &e);
-        if (e == s) return false;
-        s = (*e == ',') ? e + 1 : e;
+    if (s[0] == 'G' && s[1] == '|') return detail::readList(s + 2, grid, kGridN);
+    float bands[kRoomBands];
+    if (!detail::readList(s, bands, kRoomBands)) return false;
+    for (int i = 0; i < kGridN; ++i) {   // old 32-band file: interpolate on a log axis
+        const double t = std::max(0.0, std::min(kRoomBands - 1.0, (kRoomBands - 1) * std::log10(afx::sweep::gridFreq(i) / 20.0) / 3.0));
+        const int k = std::min(kRoomBands - 2, (int)t);
+        grid[i] = (float)(bands[k] + (t - k) * (bands[k + 1] - bands[k]));
     }
     return true;
 }

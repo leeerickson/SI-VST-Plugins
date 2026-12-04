@@ -36,7 +36,7 @@ RNNOISE_SRC = denoise rnn rnn_data pitch kiss_fft celt_lpc
 
 test:
 	$(CXX) -O2 -std=c++17 -o bin-test-audiofixer test/test_audiofixer.cpp && ./bin-test-audiofixer
-	$(CXX) -O2 -std=c++17 -o bin-test-roomeq test/test_roomeq.cpp && ./bin-test-roomeq
+	$(CXX) -O2 -std=c++17 -pthread -o bin-test-roomeq test/test_roomeq.cpp && ./bin-test-roomeq
 	$(CXX) -O2 -std=c++17 -o bin-test-midverb test/test_midverb.cpp && ./bin-test-midverb
 	$(CXX) -O2 -std=c++17 -o bin-test-midecho test/test_midecho.cpp && ./bin-test-midecho
 	$(CXX) -O2 -std=c++17 -o bin-test-upmix test/test_upmix.cpp && ./bin-test-upmix

@@ -2,6 +2,7 @@
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
 #include "PluginExtras.hpp"
+#include "RoomWorker.hpp"
 #include "RoomEqDSP.hpp"
 #include "MicCal.hpp"
 #include "SelfMeasure.hpp"
@@ -22,7 +23,7 @@ class PluginRoomEQ : public Plugin
 {
 public:
     PluginRoomEQ()
-        : Plugin(kRoomParamCount + 1, 0, 4)   // states: mic calibration, mic device, speaker device, measurements
+        : Plugin(kRoomParamCount + 1, 0, 5)   // states: mic calibration, mic device, speaker device, measurements, fitted correction
     {
         engine.setSampleRate(getSampleRate());
         glide.init(kRoomParamCount);
@@ -30,11 +31,12 @@ public:
             const RoomParamInfo in = getRoomParamInfo(i);
             glide.set(i, in.def);
             // band gains and amount glide; measuring, test noise and switches act at once
-            const bool jump = in.output || in.toggle || in.integer || i == rMeasure || i == rTestNoise;
+            const bool jump = in.output || in.toggle || in.integer || i == rMeasure || i == rTestNoise || i == rVerify;
             glide.setKind(i, jump ? afx::ParamGlide::kJump : afx::ParamGlide::kLinear, in.min, in.max);
         }
         bypass.init(2, 0);
         self.setHostParams(engine.params);
+        self.setHostEngine(&engine);
         SelfMeasure::registerFor(static_cast<Plugin*>(this), &self);
     }
 
@@ -78,13 +80,13 @@ protected:
         else if (info.toggle) p.hints = kParameterIsAutomatable | kParameterIsBoolean;
         else                  p.hints = kParameterIsAutomatable | (info.integer ? kParameterIsInteger : 0);
         // measuring is not something to automate by accident
-        if (index == rMeasure) p.hints = kParameterIsBoolean;
+        if (index == rMeasure || index == rVerify) p.hints = kParameterIsBoolean;
     }
 
     void initState(uint32_t index, State& state) override
     {
-        static const char* keys[4]   = { "mic_cal", "mic_device", "out_device", "room_meas" };
-        static const char* labels[4] = { "Mic calibration", "Mic device", "Speaker device", "Room measurements" };
+        static const char* keys[5]   = { "mic_cal", "mic_device", "out_device", "room_meas", "room_fit" };
+        static const char* labels[5] = { "Mic calibration", "Mic device", "Speaker device", "Room measurements", "Room correction" };
         state.key = keys[index];
         state.defaultValue = "";   // no calibration / DAW sidechain / default speakers
         state.label = labels[index];
@@ -98,8 +100,14 @@ protected:
             self.setDevices(micDevice, outDevice);
             return;
         }
+        if (std::strcmp(key, "room_fit") == 0) {
+            afx::roomfit::Fit f;
+            if (!afx::roomfit::decodeFit(value, f)) f = afx::roomfit::Fit();
+            engine.setFit(f); self.setFit(f);
+            return;
+        }
         if (std::strcmp(key, "mic_cal") != 0) return;
-        std::string name; float v[kRoomBands];
+        std::string name; float v[afx::sweep::kGridN];
         if (miccal::decode(value, name, v)) { engine.setMicCal(v); self.setMicCal(v); }
         else { engine.setMicCal(nullptr); self.setMicCal(nullptr); }
     }
@@ -108,8 +116,8 @@ protected:
     {
         const bool sm = self.active();
         if (index >= (uint32_t)rMeasuredBase && index < (uint32_t)rDevStatus) {
-            if (sm) { float v[kRoomBands]; self.getMeasured(v); return v[index - rMeasuredBase]; }
-            return engine.raw[index - rMeasuredBase];
+            const afx::RoomEqEngine* src = sm ? self.results() : &engine;
+            return src ? src->raw[index - rMeasuredBase] : 0.f;
         }
         switch (index) {
         case rStatus:   return sm ? (float)self.status() : (float)engine.status;
@@ -126,7 +134,7 @@ protected:
     {
         // with a mic chosen in the plugin, noise and measuring run in SelfMeasure, never through the host
         if (index == kRoomParamCount) { bypass.setOn(value > 0.5f); return; }
-        if (self.active() && (index == rMeasure || index == rTestNoise)) value = 0.f;
+        if (self.active() && (index == rMeasure || index == rTestNoise || index == rVerify)) value = 0.f;
         glide.set(index, value);
     }
 
@@ -145,6 +153,7 @@ protected:
 
 private:
     afx::RoomEqEngine engine;
+    RoomWorker worker { &engine };   // after engine: analyses finished recordings off the audio thread
     afx::ParamGlide glide;
     afx::SoftBypass bypass;
     SelfMeasure self;

@@ -16,7 +16,8 @@
 
 class MicCapture;
 class SpeakerOutput;
-namespace afx { class RoomEqEngine; }
+namespace afx { class RoomEqEngine; namespace roomfit { struct Fit; } }
+class RoomWorker;
 
 class SelfMeasure {
 public:
@@ -27,18 +28,21 @@ public:
     // micName empty = self mode off. spkName empty = system default output.
     void setDevices(const std::string& micName, const std::string& spkName);
     void setHostParams(const float* params) { fHost = params; }   // settings + EQ bands to mirror
-    void setMicCal(const float* v);                              // nullptr = none
+    void setMicCal(const float* grid);                           // on the measurement grid; nullptr = none
+    void setFit(const afx::roomfit::Fit& f);                     // the correction, for the test noise
+    void setHostEngine(afx::RoomEqEngine* e) { fHostEngine = e; }
 
     // ---- UI ----
     bool  active() const { return fActive.load(); }
-    void  requestMeasure() { fMeasureReq.fetch_add(1); }
+    void  requestMeasure(bool verify = false) { fVerifyReq = verify; fMeasureReq.fetch_add(1); }
     void  cancelMeasure()  { fCancelReq = true; }
     void  setTestNoise(bool on) { fTestNoise = on; }
     bool  testNoise() const { return fTestNoise.load(); }
     int   status() const;
     float progress() const;
     float micLevel() const;
-    void  getMeasured(float* out) const;   // what the mic heard (normalised dB per band)
+    // where the newest measurement lives: our own engine when a mic is chosen here, else the host's
+    const afx::RoomEqEngine* results() const { return active() ? fEngine : fHostEngine; }
     int   micStatus() const;
     int   speakerStatus() const;
 
@@ -56,12 +60,12 @@ private:
     MicCapture* fMic;
     SpeakerOutput* fSpk;
     afx::RoomEqEngine* fEngine;
+    RoomWorker* fWorker;
+    afx::RoomEqEngine* fHostEngine = nullptr;
     const float* fHost = nullptr;
-    std::atomic<bool> fActive { false }, fTestNoise { false }, fCancelReq { false };
+    std::atomic<bool> fActive { false }, fTestNoise { false }, fCancelReq { false }, fVerifyReq { false };
     std::atomic<uint32_t> fMeasureReq { 0 };
     uint32_t fLastReq = 0;
     bool fMirror[kRoomParamCount] = {};   // which host params to copy into our engine
-    float fCal[kRoomBands] = {};
-    std::atomic<bool> fCalDirty { false };
     std::vector<float> fMicBuf, fZero, fL, fR;
 };

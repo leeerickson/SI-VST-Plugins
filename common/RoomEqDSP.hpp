@@ -1,18 +1,25 @@
 // Room EQ DSP engine
-//   Measure: plays pink noise (main input muted, EQ bypassed), analyses the
-//   measurement mic on the sidechain against the noise that was sent, in 32
-//   bands. `raw` is what the mic heard (normalised); `measured` is the EQ curve
-//   that brings speakers + room to the target. The UI averages several spots'
-//   raw results and fits the correction itself (RoomMeasure.hpp).
-//   Apply:   32-band graphic EQ (peaking filters) on the main signal.
+//   Measure: a short silence (background noise), then a log sine sweep on the left
+//   speaker, a pause, and a sweep on the right speaker. The mic (sidechain, or a
+//   device opened by SelfMeasure) is recorded throughout; analyse() turns the recording
+//   into each speaker's response (RoomSweep.hpp). It runs on a worker thread, never the
+//   audio thread. "Check result" measures the same way but through the correction.
+//   Apply:   per speaker, up to 20 parametric filters, a level trim and an alignment
+//            delay (from the fit, RoomFit.hpp), then the 32-band graphic EQ for the
+//            user's own adjustments, Strength and Output trim.
 #pragma once
 #include "DspCommon.hpp"
 #include "RoomParams.hpp"
 #include "RoomMeasure.hpp"
+#include "RoomSweep.hpp"
+#include "RoomFit.hpp"
+#include <atomic>
+#include <mutex>
+#include <vector>
 
 namespace afx {
 
-// Paul Kellet's refined pink-noise filter on a fast xorshift white source
+// Paul Kellet's refined pink-noise filter on a fast xorshift white source (the Test noise)
 struct PinkNoise {
     uint32_t s = 0x12345678u;
     float b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
@@ -35,168 +42,282 @@ struct PinkNoise {
 class RoomEqEngine {
 public:
     float params[kRoomParamCount] = {};
-    // outputs
-    int   status = kStatusIdle;
+    std::atomic<int> status { kStatusIdle };
     float progress = 0.f;
     float micLevelDb = -90.f;
-    float measured[kRoomBands] = {};   // correction for this measurement alone
-    float raw[kRoomBands] = {};        // what the mic heard, 0 dB = 100 Hz - 10 kHz average
+    float raw[kRoomBands] = {};   // last measurement at the 32 band centres (both speakers), for hosts
 
-    // measurement-mic calibration per band (dB the mic reads too hot); subtracted from measurements
-    float micCal[kRoomBands] = {};
-    void setMicCal(const float* v) { for (int k = 0; k < kRoomBands; ++k) micCal[k] = v ? v[k] : 0.f; }
-
-    static constexpr double kAnalyzerQ = 4.48;  // ~1/3.1 octave bands
-    static constexpr double kEqQ = roommeas::kEqQ;   // a little wider for a smooth sum
+    static constexpr double kEqQ = roommeas::kEqQ;   // the graphic EQ's Q
+    static constexpr double kMaxDelayMs = 20.0;
 
     RoomEqEngine() {
         for (uint32_t i = 0; i < kRoomParamCount; ++i) params[i] = getRoomParamInfo(i).def;
         setSampleRate(48000.0);
     }
 
+    // ---------------------------------------------------------------- settings (any thread for params)
     void setParam(uint32_t i, float v) {
         if (i >= kRoomParamCount) return;
         const float old = params[i];
         params[i] = v;
         if (i < (uint32_t)rMeasure || i == rAmount) eqDirty = true;
-        if (i == rMeasure && v > 0.5f && old <= 0.5f) startMeasure();
-        if (i == rMeasure && v <= 0.5f && status == kStatusMeasuring) { status = kStatusIdle; progress = 0.f; } // cancel
+        if (i == rAlign && (old > 0.5f) != (v > 0.5f)) chainDirty = true;
+        if ((i == rMeasure || i == rVerify) && v > 0.5f && old <= 0.5f) startMeasure(i == rVerify);
+        if ((i == rMeasure || i == rVerify) && v <= 0.5f && status == kStatusMeasuring && verifying == (i == rVerify)) cancel();
     }
 
+    // non-real-time: allocates
     void setSampleRate(double fs) {
         fs_ = fs;
-        for (int k = 0; k < kRoomBands; ++k) {
-            anaMic[k].bandpass(fs_, roomBandFreq(k), kAnalyzerQ);
-            anaRef[k] = anaMic[k];
-        }
-        eqDirty = true;
+        rec.assign(sweep::makeSpec(fs, 15.0, -6.f).totalLen() + 16, 0.f);
+        const size_t dl = (size_t)(kMaxDelayMs * 0.001 * fs) + 4;
+        for (Chain& c : chains) for (int ch = 0; ch < 2; ++ch) c.line[ch].assign(dl, 0.f);
+        eqDirty = true; chainDirty = true;
         reset();
     }
 
+    // dB the mic reads too hot, on the measurement grid (nullptr = none). Non-real-time.
+    void setMicCal(const float* grid) {
+        std::lock_guard<std::mutex> l(resMutex);
+        for (int i = 0; i < sweep::kGridN; ++i) cal[i] = grid ? grid[i] : 0.f;
+    }
+
+    // the fitted correction (non-real-time; picked up by the audio thread and crossfaded in)
+    void setFit(const roomfit::Fit& f) {
+        std::lock_guard<std::mutex> l(fitMutex);
+        stagedFit = f; staged = true;
+    }
+    roomfit::Fit currentFit() const { std::lock_guard<std::mutex> l(fitMutex); return stagedOrLive(); }
+
     void reset() {
-        for (int k = 0; k < kRoomBands; ++k) { anaMic[k].reset(); anaRef[k].reset(); eqL[k].reset(); eqR[k].reset(); }
+        for (int k = 0; k < kRoomBands; ++k) { eqL[k].reset(); eqR[k].reset(); }
+        for (Chain& c : chains) c.clear();
         updateEq();
         sTrim.setTime(fs_, 20.0); sTrim.snap(dbToGain(params[rOutputTrim]));
         sNoise.setTime(fs_, 30.0); sNoise.snap(0.f);
         if (status == kStatusMeasuring) status = kStatusIdle;
+        fade = 0;
     }
 
+    // ---------------------------------------------------------------- audio
     // main in/out stereo, sidechain (mic) stereo; sc pointers may be null
     void process(const float* inL, const float* inR, const float* scL, const float* scR,
                  float* outL, float* outR, uint32_t n)
     {
+        if (fitMutex.try_lock()) {            // never waits: picks a new fit up on a later block if busy
+            if (staged) { liveFit = stagedFit; staged = false; chainDirty = true; }
+            fitMutex.unlock();
+        }
         if (eqDirty) updateEq();
+        if (chainDirty && fade == 0) startChain();
+        else if (eqDirty2) { refreshGains(chains[cur]); eqDirty2 = false; }
+
         const bool measuring = status == kStatusMeasuring;
-        const bool testNoise = params[rTestNoise] > 0.5f;
+        const bool testNoise = params[rTestNoise] > 0.5f && !measuring;
         const bool eqOn = params[rEqOn] > 0.5f;
         const float noiseAmp = dbToGain(params[rNoiseLevel]);
         sTrim.target  = dbToGain(params[rOutputTrim]);
-        // noise fades in/out to avoid clicks
-        sNoise.target = (measuring || testNoise) ? 1.f : 0.f;
+        sNoise.target = testNoise ? 1.f : 0.f;
         const float micDecay = (float)std::exp(-1.0 / (fs_ * 0.3));
+        const uint32_t total = spec.totalLen();
 
         for (uint32_t i = 0; i < n; ++i) {
-            const float nz = noise.next() * noiseAmp;
-            const float nGain = sNoise.next();
+            const float nz = noise.next() * noiseAmp * sNoise.next();
             const float mic = (scL ? scL[i] : 0.f) + (scR ? scR[i] : 0.f);
             micMs = micDecay * micMs + (1 - micDecay) * mic * mic;
 
             float L, R;
             if (measuring) {
-                // raw system measurement: no music, no EQ
-                L = R = nz * nGain;
-                if (sampleCount >= settleSamples) {
-                    for (int k = 0; k < kRoomBands; ++k) {
-                        const float m = anaMic[k].process(mic);
-                        const float r = anaRef[k].process(nz);
-                        micE[k] += (double)m * m;
-                        refE[k] += (double)r * r;
+                // left sweep, then right sweep; nothing else plays
+                L = R = 0.f;
+                if (pos < total) {
+                    for (int c = 0; c < 2; ++c) {
+                        const uint32_t s0 = spec.segStart(c);
+                        if (pos >= s0 && pos < s0 + spec.sweepLen) (c ? R : L) = sweep::sweepSample(spec, pos - s0);
                     }
-                    micTotal += (double)mic * mic;
-                } else {
-                    // keep filters running so they are settled when accumulation starts
-                    for (int k = 0; k < kRoomBands; ++k) { anaMic[k].process(mic); anaRef[k].process(nz); }
+                    rec[pos] = mic;
+                    ++pos;
                 }
-                ++sampleCount;
+                if (!verifying) { outL[i] = L; outR[i] = R; continue; }   // raw speakers + room
             } else {
-                L = inL[i] + nz * nGain;   // test noise is mixed in and goes through the EQ
-                R = inR[i] + nz * nGain;
-                if (eqOn) {
-                    for (int k = 0; k < kRoomBands; ++k) {
-                        if (eqActive[k]) { L = eqL[k].process(L); R = eqR[k].process(R); }
-                    }
-                }
-                const float t = sTrim.next();
-                L *= t; R *= t;
+                L = inL[i] + nz;   // test noise goes through the correction like music
+                R = inR[i] + nz;
             }
-            outL[i] = L; outR[i] = R;
+            if (eqOn || (measuring && verifying)) {
+                float l1 = L, r1 = R;
+                chains[cur].run(l1, r1);
+                if (fade > 0) {   // crossfade from the previous correction
+                    float l0 = L, r0 = R;
+                    chains[cur ^ 1].run(l0, r0);
+                    const float t = 1.f - (float)fade / (float)fadeLen;
+                    const float g = 0.5f - 0.5f * std::cos(t * 3.14159265f);
+                    l1 = l0 + (l1 - l0) * g; r1 = r0 + (r1 - r0) * g;
+                    --fade;
+                }
+                L = l1; R = r1;
+                for (int k = 0; k < kRoomBands; ++k)
+                    if (eqActive[k]) { L = eqL[k].process(L); R = eqR[k].process(R); }
+            }
+            const float t = sTrim.next();
+            outL[i] = L * t; outR[i] = R * t;
         }
 
         micLevelDb = std::max(-90.f, 10.f * std::log10((float)micMs + 1e-12f));
-
         if (measuring) {
-            progress = std::min(1.f, (float)sampleCount / (float)totalSamples);
-            if (sampleCount >= totalSamples) finishMeasure();
+            progress = std::min(1.f, (float)pos / (float)total);
+            if (pos >= total) { status = kStatusAnalysing; pending = true; }
         }
     }
 
-    // Composite response (dB) of the EQ with given gains, at band k's centre
-    double eqResponseDb(const float* gains, int k) const {
-        return roommeas::eqResponseDb(gains, roomBandFreq(k), fs_);
+    // ---------------------------------------------------------------- analysis (worker thread)
+    bool analysisPending() const { return pending.load(); }
+
+    void analyse() {
+        if (!pending.exchange(false)) return;
+        float c[sweep::kGridN];
+        { std::lock_guard<std::mutex> l(resMutex); std::memcpy(c, cal, sizeof(c)); }
+        sweep::Result r = sweep::analyse(spec, rec.data(), spec.totalLen(), c);
+        r.verify = verifying;
+        {
+            std::lock_guard<std::mutex> l(resMutex);
+            result = r; ++serial;
+        }
+        if (r.problem == sweep::kOk) {
+            // a summary at the 32 band centres, for hosts that show output parameters
+            for (int k = 0; k < kRoomBands; ++k) {
+                const double f = roomBandFreq(k);
+                raw[k] = (float)(0.5 * (sweep::gridAt(r.ch[0].db, f) + sweep::gridAt(r.ch[1].db, f)));
+            }
+            const double avg = roommeas::refAverage(std::vector<double>(raw, raw + kRoomBands).data());
+            for (int k = 0; k < kRoomBands; ++k) raw[k] = (float)std::max(-40.0, std::min(40.0, raw[k] - avg));
+        }
+        progress = 1.f;
+        status = r.problem == sweep::kOk ? kStatusDone : (r.problem == sweep::kClipped ? kStatusTooLoud : kStatusNoMic);
     }
 
-    roommeas::Settings correctionSettings() const {
-        roommeas::Settings s;
-        s.lowLimit = params[rLowLimit]; s.highLimit = params[rHighLimit];
-        s.maxBoost = params[rMaxBoost]; s.maxCut = params[rMaxCut];
-        s.target = (int)std::lround(params[rTarget]);
-        return s;
+    // newest result; returns its serial number (0 = none yet)
+    uint32_t latest(sweep::Result& out) const {
+        std::lock_guard<std::mutex> l(resMutex);
+        out = result; return serial;
     }
+    uint32_t resultSerial() const { std::lock_guard<std::mutex> l(resMutex); return serial; }
+    bool measuringVerify() const { return verifying; }
 
-    // Turn a raw measurement (dB per band, mic relative to sent noise) into EQ gains.
-    // Public so it can be unit-tested.
-    void computeCorrection(const double* measDb, float* outGains) const {
-        roommeas::computeCorrection(measDb, correctionSettings(), outGains, fs_);
+    // the correction as the audio hears it, for tests/preview (dB, one speaker, at f)
+    double correctionDb(int ch, double f) const {
+        const roomfit::Fit F = currentFit();
+        const float amt = params[rAmount] * 0.01f;
+        double v = roomfit::fitDb(F, ch, f, amt);
+        float g[kRoomBands];
+        for (int k = 0; k < kRoomBands; ++k) g[k] = params[rBandBase + k] * amt;
+        return v + roommeas::eqResponseDb(g, f, fs_);
     }
 
 private:
+    // one complete correction: per-speaker filters, trim and delay
+    struct Chain {
+        Biquad pk[2][roomfit::kMaxFilters];
+        int n[2] = {0, 0};
+        float gain[2] = {1, 1};
+        uint32_t delay[2] = {0, 0};
+        std::vector<float> line[2];
+        uint32_t wpos = 0;
+        void clear() {
+            for (int c = 0; c < 2; ++c) { for (auto& b : pk[c]) b.reset(); std::fill(line[c].begin(), line[c].end(), 0.f); }
+        }
+        inline void run(float& L, float& R) {
+            float* v[2] = { &L, &R };
+            const uint32_t sz = (uint32_t)line[0].size();
+            for (int c = 0; c < 2; ++c) {
+                float x = *v[c];
+                if (delay[c] && sz) {
+                    line[c][wpos] = x;
+                    x = line[c][(wpos + sz - delay[c]) % sz];
+                }
+                for (int k = 0; k < n[c]; ++k) x = pk[c][k].process(x);
+                *v[c] = x * gain[c];
+            }
+            if (sz) wpos = (wpos + 1) % sz;
+        }
+    };
+
     double fs_ = 48000.0;
     PinkNoise noise;
-    Biquad anaMic[kRoomBands], anaRef[kRoomBands];
     Biquad eqL[kRoomBands], eqR[kRoomBands];
     bool eqActive[kRoomBands] = {};
-    bool eqDirty = true;
-    double micE[kRoomBands] = {}, refE[kRoomBands] = {}, micTotal = 0;
-    uint64_t sampleCount = 0, settleSamples = 0, totalSamples = 1;
+    bool eqDirty = true, eqDirty2 = false, chainDirty = true;
     double micMs = 0;
     Smoother sTrim, sNoise;
 
-    void startMeasure() {
-        for (int k = 0; k < kRoomBands; ++k) { micE[k] = refE[k] = 0; anaMic[k].reset(); anaRef[k].reset(); }
-        micTotal = 0;
-        sampleCount = 0;
-        settleSamples = (uint64_t)(fs_ * 1.0);     // let the room + filters settle
-        totalSamples = settleSamples + (uint64_t)(fs_ * std::max(5.f, params[rMeasureTime]));
+    // correction chains (double-buffered for crossfades)
+    Chain chains[2];
+    int cur = 0;
+    uint32_t fade = 0, fadeLen = 1;
+    mutable std::mutex fitMutex;
+    roomfit::Fit stagedFit, liveFit;
+    bool staged = false;
+    const roomfit::Fit& stagedOrLive() const { return staged ? stagedFit : liveFit; }
+
+    // measurement
+    sweep::Spec spec;
+    std::vector<float> rec;
+    uint32_t pos = 0;
+    bool verifying = false;
+    std::atomic<bool> pending { false };
+    mutable std::mutex resMutex;
+    sweep::Result result;
+    uint32_t serial = 0;
+    float cal[sweep::kGridN] = {};
+
+    void startMeasure(bool verify) {
+        if (status == kStatusAnalysing || status == kStatusMeasuring) return;
+        spec = sweep::makeSpec(fs_, params[rMeasureTime], params[rNoiseLevel]);
+        if (spec.totalLen() > rec.size()) spec = sweep::makeSpec(fs_, 15.0, params[rNoiseLevel]);
+        pos = 0;
+        verifying = verify;
         progress = 0.f;
         status = kStatusMeasuring;
     }
+    void cancel() { status = kStatusIdle; progress = 0.f; }
 
-    void finishMeasure() {
-        const double accN = (double)(sampleCount - settleSamples);
-        const double micRmsDb = 10.0 * std::log10(micTotal / std::max(1.0, accN) + 1e-20);
-        if (micRmsDb < -70.0) { status = kStatusNoMic; progress = 0.f; return; }
-
-        double measDb[kRoomBands];
-        for (int k = 0; k < kRoomBands; ++k)
-            measDb[k] = 10.0 * std::log10((micE[k] + 1e-20) / (refE[k] + 1e-20)) - micCal[k];
-        roommeas::normalise(measDb, raw);
-        computeCorrection(measDb, measured);
-        status = kStatusDone;
-        progress = 1.f;
+    void setChain(Chain& c) {
+        const float amt = params[rAmount] * 0.01f;
+        const bool align = params[rAlign] > 0.5f;
+        for (int ch = 0; ch < 2; ++ch) {
+            c.n[ch] = liveFit.n[ch];
+            c.delay[ch] = align ? (uint32_t)std::lround(std::min<double>(kMaxDelayMs, liveFit.delayMs[ch]) * 0.001 * fs_) : 0;
+            if (!c.line[ch].empty()) c.delay[ch] = std::min<uint32_t>(c.delay[ch], (uint32_t)c.line[ch].size() - 1);
+        }
+        refreshGains(c);
+        (void)amt;
+    }
+    void refreshGains(Chain& c) {
+        const float amt = params[rAmount] * 0.01f;
+        for (int ch = 0; ch < 2; ++ch) {
+            for (int k = 0; k < c.n[ch]; ++k) {
+                const roomfit::Peq& p = liveFit.pk[ch][k];
+                Biquad t; t.peaking(fs_, p.f, p.q, p.g * amt);
+                Biquad& b = c.pk[ch][k];
+                b.b0 = t.b0; b.b1 = t.b1; b.b2 = t.b2; b.a1 = t.a1; b.a2 = t.a2;
+            }
+            c.gain[ch] = dbToGain(liveFit.trimDb[ch] * amt);
+        }
+    }
+    // build the new correction in the spare chain and crossfade to it over 30 ms
+    void startChain() {
+        chainDirty = false;
+        const int nx = cur ^ 1;
+        chains[nx].clear();
+        setChain(chains[nx]);
+        cur = nx;
+        fadeLen = (uint32_t)(0.03 * fs_);
+        fade = fadeLen;
+        eqDirty2 = false;
     }
 
     void updateEq() {
         eqDirty = false;
+        eqDirty2 = true;   // Strength also scales the fitted filters
         const float amt = params[rAmount] * 0.01f;
         for (int k = 0; k < kRoomBands; ++k) {
             const float g = params[rBandBase + k] * amt;
