@@ -47,6 +47,8 @@ Name: "plug\si_midverb"; Description: "Mid Verb  -  Reverb on the mid channel on
 Name: "plug\si_midecho"; Description: "Mid Echo  -  Tempo echo on the mid channel only"; Types: full custom
 Name: "plug\si_upmixer"; Description: "Upmixer  -  Stereo to 5.1 rooms and outdoor spaces"; Types: full custom
 Name: "plug\si_orbit"; Description: "SI Orbit  -  Psychoacoustic sound that moves around and behind you"; Types: full custom
+Name: "plug\si_leveler"; Description: "SI Leveler  -  Every song and clip at the same loudness"; Types: full custom
+Name: "plug\si_limiter"; Description: "SI Limiter  -  True-peak safety limiter"; Types: full custom
 Name: "plug\si_chorus"; Description: "SI Chorus  -  Chorus"; Types: full custom
 Name: "plug\si_flanger"; Description: "SI Flanger  -  Flanger with through-zero mode"; Types: full custom
 Name: "plug\si_delay"; Description: "SI Delay  -  Delay"; Types: full custom
@@ -76,6 +78,12 @@ Source: "{#Src}\CLAP\si_upmixer.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdio
 Source: "{#Src}\VST3\si_orbit.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_orbit.vst3"; Components: plug\si_orbit and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Src}\VST2\SI Orbit.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_orbit and fmt\vst2; Flags: ignoreversion
 Source: "{#Src}\CLAP\si_orbit.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_orbit and fmt\clap; Flags: ignoreversion
+Source: "{#Src}\VST3\si_leveler.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_leveler.vst3"; Components: plug\si_leveler and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Src}\VST2\SI Leveler.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_leveler and fmt\vst2; Flags: ignoreversion
+Source: "{#Src}\CLAP\si_leveler.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_leveler and fmt\clap; Flags: ignoreversion
+Source: "{#Src}\VST3\si_limiter.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_limiter.vst3"; Components: plug\si_limiter and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Src}\VST2\SI Limiter.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_limiter and fmt\vst2; Flags: ignoreversion
+Source: "{#Src}\CLAP\si_limiter.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_limiter and fmt\clap; Flags: ignoreversion
 Source: "{#Src}\VST3\si_chorus.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_chorus.vst3"; Components: plug\si_chorus and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Src}\VST2\SI Chorus.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_chorus and fmt\vst2; Flags: ignoreversion
 Source: "{#Src}\CLAP\si_chorus.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_chorus and fmt\clap; Flags: ignoreversion

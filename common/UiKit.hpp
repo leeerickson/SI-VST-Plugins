@@ -135,6 +135,8 @@ inline std::string formatValue(const Desc& d, float v) {
     else if (u == "ms")  { if (v < 10.f) std::snprintf(buf, sizeof buf, "%.1f ms", v); else std::snprintf(buf, sizeof buf, "%.0f ms", v); }
     else if (u == "dB")  std::snprintf(buf, sizeof buf, "%+.1f dB", v);
     else if (u == "dB-") std::snprintf(buf, sizeof buf, "-%.1f dB", v);
+    else if (u == "dBTP") std::snprintf(buf, sizeof buf, "%.1f dBTP", v);
+    else if (u == "LUFS") std::snprintf(buf, sizeof buf, "%.0f LUFS", v);
     else if (u == ":1")  std::snprintf(buf, sizeof buf, "%.1f : 1", v);
     else if (u == "%")   std::snprintf(buf, sizeof buf, "%.0f%%", v);
     else if (u == "deg") std::snprintf(buf, sizeof buf, "%.0f\xC2\xB0", v);
@@ -817,7 +819,8 @@ private:
 // shadow (like the play button). Beside it, a heavy uppercase wordmark: the first word in
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
-             kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit };
+             kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
+             kGlyphLeveler, kGlyphLimiter };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -923,6 +926,31 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             g.beginPath(); g.circle(cx + std::cos(a) * s * 0.42f, cy + std::sin(a) * s * 0.26f, s * (0.11f - 0.016f * k));
             g.fillColor(withAlpha(c, 1.f - 0.18f * k)); g.fill();
         }
+        break; }
+    case kGlyphLeveler: { // uneven bars on the left, bars level with the target line on the right
+        static const float hgt[4] = { 0.46f, 0.92f, 0.70f, 0.70f };
+        const float bw = s * 0.15f, gap = s * 0.08f, x0 = cx - (4 * bw + 3 * gap) * 0.5f, base = cy + s * 0.42f;
+        const float line = base - s * 0.84f * 0.70f;
+        for (int i = 0; i < 4; ++i) {
+            const float hh = s * 0.84f * hgt[i];
+            g.beginPath(); g.roundedRect(x0 + i * (bw + gap), base - hh, bw, hh, bw * 0.5f);
+            g.fillColor(withAlpha(c, i < 2 ? 0.5f : 1.f)); g.fill();
+        }
+        g.beginPath(); g.moveTo(cx - s * 0.48f, line - s * 0.06f); g.lineTo(cx + s * 0.48f, line - s * 0.06f);
+        g.strokeColor(c); g.strokeWidth(s * 0.06f); g.stroke();
+        break; }
+    case kGlyphLimiter: { // a wave whose peaks flatten under a ceiling
+        const float top = cy - s * 0.26f;
+        g.beginPath(); g.moveTo(cx - s * 0.46f, top - s * 0.10f); g.lineTo(cx + s * 0.46f, top - s * 0.10f);
+        g.strokeWidth(s * 0.09f); g.stroke();
+        g.beginPath();
+        for (int k = 0; k <= 32; ++k) {
+            const float u = k / 32.f, x = cx - s * 0.44f + u * s * 0.88f;
+            float y = cy + s * 0.08f - std::sin(u * 6.2832f * 1.5f) * s * 0.46f;
+            y = std::max(top, std::min(cy + s * 0.44f, y));
+            if (k == 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.strokeWidth(s * 0.08f); g.stroke();
         break; }
     case kGlyphUpmix: {   // a play button in the middle, five speakers around it
         const float t = s * 0.22f;

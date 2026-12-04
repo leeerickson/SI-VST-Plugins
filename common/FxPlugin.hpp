@@ -51,6 +51,11 @@ public:
         setLatency(FX_ENGINE::kLatency);
         bypass.setLatency(FX_ENGINE::kLatency);
 #endif
+#if FX_DYNAMIC_LATENCY
+        lastLatency = engine->latency();   // tell the host before the first block
+        setLatency(lastLatency);
+        bypass.setLatency(lastLatency);
+#endif
     }
     ~FxPlugin() override { delete engine; }
 

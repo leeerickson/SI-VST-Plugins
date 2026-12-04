@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Thirteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Fifteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -22,7 +22,7 @@ Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy file
 - **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
 - **Click-free bypass:** the host's bypass button fades over 20 ms and stays in time with the plugin's latency, so bypassing never causes a comb-filter blip.
 - **Mono tracks:** the stereo plugins load on mono tracks as well as stereo (VST3).
-- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, and SI Flanger in Through-zero mode), so tracks stay lined up.
+- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, and SI Flanger in Through-zero mode), so tracks stay lined up.
 
 ## Audio Fixer
 
@@ -206,6 +206,31 @@ Psychoacoustic motion: makes a sound bounce around in space and drift behind the
 - **Crazy Town:** the big button in the header throws every setting somewhere wild. Press it again for a new trip.
 - **Mono check** folds the output to mono, because the behind tricks partly cancel in mono.
 - **Presets:** Slow Halo, Behind You, Swirling Choir, Haunted Hall, Out-of-Body, Fly-by, Ghost Whisper, Seasick, Gentle Width, Start Fresh.
+
+## SI Leveler
+
+Brings every song, clip or video to the same loudness, so a quiet ballad and a loud pop master play at the same level without anyone riding a fader. It's made for **live playback**: events, recitals, OBS music beds, background music. Put it on the playback bus or OBS audio source.
+
+- **Target** is set in LUFS, the loudness unit streaming services and broadcasters use. Presets cover Spotify/YouTube (−14), Apple Music and podcasts (−16), live events and dance recitals (−18), OBS music beds (−24), background music (−26), and EBU R128 (−23) and US A/85 (−24) broadcast.
+- It measures loudness the standard way (ITU-R BS.1770: K-weighting, 3-second short-term window) and moves the gain **slowly**: **Speed** is roughly how long it takes to settle on a new song. Cuts happen four times faster than boosts, and a sudden loud start is pulled down within about half a second.
+- **It doesn't chase the wrong things.** Silence between tracks, pauses and fade-outs **hold** the gain where it is instead of pumping it up. Anything more than **Hold below** under the target (20 dB by default) also holds, so room noise never gets boosted.
+- **Max boost** and **Max cut** limit how far it goes.
+- **Peak protection** (on by default) runs a true-peak limiter at the end, so a boosted song never clips (−1 dBTP by default).
+- The screen shows the last minute: what came in, what goes out against the target (with a ±1 LU band) and the gain it applied. It also says what it's doing: leveling, holding, or catching peaks.
+
+Tested: songs at −27 and −9 LUFS both end up within 0.5 LU of a −16 target, 10 seconds of silence moves the gain by 0.02 dB, and a 12-second fade-out moves it by 0.04 dB.
+
+## SI Limiter
+
+A transparent brickwall limiter for the very end of the chain. **Nothing passes the Ceiling**, including the "inter-sample" peaks that appear between samples when audio is played back or encoded to MP3/AAC. Ordinary sample-peak limiters miss these.
+
+- **Ceiling** in dBTP (true peak). Presets follow the delivery specs: −1 dBTP for streaming services and EBU R128, −2 dBTP for US broadcast (A/85) and low bit rate MP3/AAC, and −3 for protecting live PA speakers.
+- **Drive** pushes the level into the limiter for more loudness. **Release** sets how fast the gain comes back. **Auto release** lengthens it while the limiter works hard, which avoids pumping on dense music.
+- **Stereo link** keeps the stereo image steady (100%), or lets each side limit on its own (0%).
+- **Hear removed** plays only what the limiter is taking away, so you can hear whether it's working too hard.
+- It looks 2 ms ahead, and its peak detector checks 8 points between every two samples. The latency (about 2.3 ms) is reported to your host or OBS.
+
+Tested against an independent 16× oversampled meter: driven up to 16 dB into the ceiling, the true peak stays at least 0.05 dB under it. That includes a test tone whose real peak is 3 dB above its samples.
 
 ## Building
 

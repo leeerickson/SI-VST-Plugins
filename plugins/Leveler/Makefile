@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+# SI Leveler - built with DPF
+
+NAME = si_leveler
+
+FILES_DSP = PluginLeveler.cpp
+FILES_UI  = UILeveler.cpp
+
+include ../../dpf/Makefile.plugins.mk
+
+BUILD_CXX_FLAGS += -I../../common
+
+TARGETS = vst3 clap vst2
+
+ifneq ($(WINDOWS),true)
+TARGETS += lv2_sep
+endif
+
+all: $(TARGETS)

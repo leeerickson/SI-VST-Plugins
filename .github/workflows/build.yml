@@ -49,6 +49,8 @@ jobs:
           si_midecho|Mid Echo
           si_upmixer|Upmixer
           si_orbit|SI Orbit
+          si_leveler|SI Leveler
+          si_limiter|SI Limiter
           si_chorus|SI Chorus
           si_flanger|SI Flanger
           si_delay|SI Delay
