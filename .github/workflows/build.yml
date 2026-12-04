@@ -4,7 +4,14 @@ on:
   push:
     branches: ['**']
     tags: ['v*', 'V*']
+  # The "Publish release" button: Actions > Build plugins > Run workflow, tick "publish".
+  # It builds everything, then makes the release (tag v<version from common/Version.hpp>).
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a release for the version in common/Version.hpp'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -102,12 +109,36 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [windows, installer]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            v=$(grep -E 'define SI_VERSION_(MAJOR|MINOR|PATCH) ' common/Version.hpp | awk '{print $3}' | paste -sd. -)
+            tag="v$v"
+            # never overwrite a release that's already out: bump the version for a new one
+            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::Release $tag already exists. Raise the version in common/Version.hpp to publish a new one."
+              exit 1
+            fi
+          else
+            tag="${{ github.ref_name }}"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing $tag"
+
       - uses: actions/download-artifact@v4
         with:
           name: StreamingIdiot-Plugins-Windows-x64
@@ -121,7 +152,7 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
           set -e
           (cd dist && zip -qr "../StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" .)
@@ -139,5 +170,5 @@ jobs:
             body=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body)
             if [ -z "$body" ]; then gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md; fi
           else
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "StreamingIdiot Plugins $TAG" --notes-file notes.md "${files[@]}"
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "StreamingIdiot Plugins $TAG" --notes-file notes.md "${files[@]}"
           fi
