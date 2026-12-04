@@ -2,6 +2,7 @@
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
 #include "VoiceStudioDSP.hpp"
+#include "PluginExtras.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 # include <xmmintrin.h>
@@ -18,10 +19,17 @@ class PluginVoiceStudio : public Plugin
 {
 public:
     PluginVoiceStudio()
-        : Plugin(kVoiceParamCount, 0, 0)
+        : Plugin(kVoiceParamCount + 1, 0, 0)
     {
         engine.setSampleRate(getSampleRate());
         setLatency(afx::VoiceStudioEngine::kLatency);
+        glide.init(kVoiceParamCount);
+        for (uint32_t i = 0; i < kVoiceParamCount; ++i) {
+            const VoiceParamInfo in = getVoiceParamInfo(i);
+            glide.set(i, in.def);
+            glide.setKind(i, in.output ? afx::ParamGlide::kJump : in.log ? afx::ParamGlide::kLog : afx::ParamGlide::kLinear, in.min, in.max);
+        }
+        bypass.init(2, 4096); bypass.setLatency(afx::VoiceStudioEngine::kLatency);
     }
 
 protected:
@@ -40,6 +48,7 @@ protected:
 
     void initParameter(uint32_t index, Parameter& p) override
     {
+        if (index == kVoiceParamCount) { p.initDesignation(kParameterDesignationBypass); return; }
         const VoiceParamInfo info = getVoiceParamInfo(index);
         p.name = info.name; p.symbol = info.symbol; p.unit = info.unit;
         p.ranges.min = info.min; p.ranges.max = info.max; p.ranges.def = info.def;
@@ -57,22 +66,32 @@ protected:
         case vInLvl:    return engine.mIn;
         case vOutLvl:   return engine.mOut;
         }
-        return index < kVoiceParamCount ? engine.params[index] : 0.f;
+        if (index == kVoiceParamCount) return bypass.isOn() ? 1.f : 0.f;
+        if (index >= kVoiceParamCount) return 0.f;
+        return getVoiceParamInfo(index).output ? engine.params[index] : glide.value(index);
     }
 
-    void setParameterValue(uint32_t index, float value) override { engine.setParam(index, value); }
-    void activate() override { engine.reset(); }
+    void setParameterValue(uint32_t index, float value) override
+    {
+        if (index == kVoiceParamCount) { bypass.setOn(value > 0.5f); return; }
+        glide.set(index, value);
+    }
+    void activate() override { glide.snap(); for (uint32_t i = 0; i < kVoiceParamCount; ++i) engine.setParam(i, glide.value(i)); engine.reset(); bypass.reset(); }
     void sampleRateChanged(double newSampleRate) override { engine.setSampleRate(newSampleRate); }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
     {
         AFX_FTZ_ON();
-        engine.process(inputs[0], inputs[1], outputs[0], outputs[1], frames);
+        afx::VoiceStudioEngine* e = &engine;
+        afx::runChunked(frames, getSampleRate(), glide, bypass, [e](uint32_t i, float v) { e->setParam(i, v); },
+            inputs, 2, outputs, 2, [e](const float** in, float** out, uint32_t n) { e->process(in[0], in[1], out[0], out[1], n); });
         AFX_FTZ_OFF();
     }
 
 private:
     afx::VoiceStudioEngine engine;
+    afx::ParamGlide glide;
+    afx::SoftBypass bypass;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginVoiceStudio)
 };
 

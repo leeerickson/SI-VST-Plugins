@@ -1,0 +1,27 @@
+StreamingIdiot plugins are installed.
+
+Where they went
+  VST3  C:\Program Files\Common Files\VST3\StreamingIdiot
+  VST2  C:\Program Files\VSTPlugins           (files start with "SI ")
+  CLAP  C:\Program Files\Common Files\CLAP\StreamingIdiot
+
+Adobe Audition
+  Effects > Audio Plug-In Manager > Scan for Plug-Ins, then enable the
+  StreamingIdiot plugins. They appear under Effects > VST3 > StreamingIdiot.
+
+OBS Studio
+  Right-click an audio source > Filters > + > VST 2.x Plug-in, then pick
+  an "SI ..." plugin from the list and click Open Plug-in Interface.
+  Restart OBS first if it was open during the install.
+
+Other hosts
+  Rescan plugins. Most hosts look in the folders above automatically.
+
+Mono tracks
+  The stereo plugins also load on mono tracks (VST3).
+
+Bypass
+  Use your host's bypass button: the plugins fade in and out over 20 ms
+  with no clicks and stay in time with the rest of your session.
+
+To remove everything: Settings > Apps > StreamingIdiot Plugins > Uninstall.

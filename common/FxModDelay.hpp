@@ -131,6 +131,11 @@ public:
     void setSampleRate(double fs) { fs_ = fs; for (auto& l : line) l.init((size_t)(fs * 0.06)); for (auto& l : dryLine) l.init((size_t)(fs * 0.03)); dirty = true; reset(); }
     void reset() { for (auto& l : line) l.clear(); for (auto& l : dryLine) l.clear(); ph = 0.0; fb[0] = fb[1] = 0.f; tone[0].reset(); tone[1].reset(); update(); }
 
+    // Through-zero: the dry path is delayed by a fixed 10.5 ms (reported as latency) and the wet
+    // sweeps around that point, so it can pass through the dry without the delay ever going negative.
+    static constexpr double kTzDryMs = 10.5;
+    uint32_t latency() const { return params[flThru] > 0.5f ? (uint32_t)std::lround(kTzDryMs * 0.001 * fs_) : 0u; }
+
     // the delay (ms) the sweep is at for an LFO value in -1..1
     static double sweepMs(double manual, double depth01, double lfo) {
         return std::max(0.05, manual * std::pow(2.0, 2.5 * depth01 * lfo));
@@ -142,7 +147,7 @@ public:
         const float fbk = params[flFeedback] * 0.01f, m = params[flMix] * 0.01f;
         const bool thru = params[flThru] > 0.5f;
         const double inc = params[flRate] / fs_, off = params[flPhase] / 360.0;
-        const double dryD = std::max(1.0, man * 0.001 * fs_);
+        const double dryD = kTzDryMs * 0.001 * fs_;
         float pk = 0.f; double dNow = man;
         for (uint32_t i = 0; i < n; ++i) {
             const float x[2] = { inL[i], inR[i] };
@@ -151,10 +156,11 @@ public:
                 // triangle-ish LFO (sine shaped), right channel offset by Stereo Phase
                 const double lfo = std::sin(2 * kPi * (ph + (c ? off : 0.0)));
                 double dms;
-                if (thru) dms = std::max(0.02, man * (1.0 + 0.98 * dep * lfo));   // sweeps through the dry's delay
-                else dms = sweepMs(man, dep, lfo);
+                double wetMs;
+                if (thru) { dms = man * (1.0 + 0.98 * dep * lfo); wetMs = std::max(0.05, kTzDryMs + dms - man); }   // crosses the dry's 10.5 ms
+                else { dms = sweepMs(man, dep, lfo); wetMs = dms; }
                 if (c == 0) dNow = dms;
-                const float wet = line[c].read(dms * 0.001 * fs_);
+                const float wet = line[c].read(wetMs * 0.001 * fs_);
                 line[c].push(x[c] + std::tanh(fb[c] * fbk * 1.05f) / 1.05f);
                 fb[c] = tone[c].process(wet);
                 const float dTZ = dryLine[c].read(dryD);

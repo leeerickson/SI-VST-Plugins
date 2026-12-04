@@ -2,11 +2,16 @@ name: Build plugins
 
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   windows:
-    name: Windows VST3 + CLAP
+    name: Windows VST3 + VST2 + CLAP
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -27,12 +32,103 @@ jobs:
 
       - name: Package
         run: |
-          mkdir -p dist
-          cp -r bin/si_audiofixer.vst3 bin/si_roomeq.vst3 bin/si_midverb.vst3 bin/si_voicestudio.vst3 bin/si_midecho.vst3 bin/si_upmixer.vst3 bin/si_chorus.vst3 bin/si_flanger.vst3 bin/si_delay.vst3 bin/si_reverb.vst3 bin/si_compressor.vst3 bin/si_eq.vst3 bin/si_orbit.vst3 dist/
-          cp bin/si_audiofixer.clap bin/si_roomeq.clap bin/si_midverb.clap bin/si_voicestudio.clap bin/si_midecho.clap bin/si_upmixer.clap bin/si_chorus.clap bin/si_flanger.clap bin/si_delay.clap bin/si_reverb.clap bin/si_compressor.clap bin/si_eq.clap bin/si_orbit.clap dist/ || true
+          set -e
+          mkdir -p dist/VST3 dist/VST2 dist/CLAP
+          # symbol|display name; VST2 files get readable names because OBS lists plugins by file name
+          while IFS='|' read -r sym disp; do
+            [ -z "$sym" ] && continue
+            case "$disp" in "SI "*) v2="$disp" ;; *) v2="SI $disp" ;; esac
+            cp -r "bin/$sym.vst3" dist/VST3/
+            cp "bin/$sym-vst.dll" "dist/VST2/$v2.dll"
+            cp "bin/$sym.clap" dist/CLAP/
+          done <<'EOF'
+          si_voicestudio|Voice Studio
+          si_audiofixer|Audio Fixer
+          si_roomeq|Room EQ
+          si_midverb|Mid Verb
+          si_midecho|Mid Echo
+          si_upmixer|Upmixer
+          si_orbit|SI Orbit
+          si_chorus|SI Chorus
+          si_flanger|SI Flanger
+          si_delay|SI Delay
+          si_reverb|SI Reverb
+          si_compressor|SI Compressor
+          si_eq|SI EQ
+          EOF
           cp README.md dist/
+          cp LICENSE dist/LICENSE.txt
+          cp installer/AFTER-INSTALL.txt dist/
+          ls -R dist | head -80
 
       - uses: actions/upload-artifact@v4
         with:
           name: StreamingIdiot-Plugins-Windows-x64
           path: dist/
+
+  installer:
+    name: Windows installer
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: StreamingIdiot-Plugins-Windows-x64
+          path: dist
+
+      - name: Make sure Inno Setup is available
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path common/Version.hpp -Pattern 'SI_VERSION_(MAJOR|MINOR|PATCH) (\d+)').Matches | ForEach-Object { $_.Groups[2].Value }
+          $version = $v -join '.'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DSrc=$PWD\dist" "/O$PWD\out" installer\StreamingIdiot.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamingIdiot-Plugins-Setup
+          path: out/*.exe
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, installer]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: StreamingIdiot-Plugins-Windows-x64
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: StreamingIdiot-Plugins-Setup
+          path: out
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          (cd dist && zip -qr "../StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" .)
+          cat > notes.md <<'EOF'
+          **Easiest way:** download `StreamingIdiot-Plugins-Setup-….exe` below, run it, and rescan plugins in your host.
+
+          Windows may show "Windows protected your PC" because the installer isn't code-signed yet: click **More info → Run anyway**.
+
+          Prefer to copy files yourself? Download the `.zip` and see the README for where each format goes.
+          EOF
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "StreamingIdiot Plugins $TAG" --notes-file notes.md \
+            out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip"

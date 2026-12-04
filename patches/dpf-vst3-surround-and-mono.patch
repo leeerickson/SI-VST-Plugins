@@ -1,0 +1,84 @@
+diff --git a/distrho/src/DistrhoPluginVST3.cpp b/distrho/src/DistrhoPluginVST3.cpp
+index 7295c89..5eee27f 100644
+--- a/distrho/src/DistrhoPluginVST3.cpp
++++ b/distrho/src/DistrhoPluginVST3.cpp
+@@ -1482,6 +1482,12 @@ public:
+ 
+                         inputs[i++] = data->inputs[b].channel_buffers_32[j];
+                     }
++                    // StreamingIdiot patch: a mono input bus on a stereo port pair feeds both inputs
++                    if (b < 8 && fMonoBus[1][b] && data->inputs[b].num_channels == 1 && i > 0 && i < DISTRHO_PLUGIN_NUM_INPUTS)
++                    {
++                        inputs[i] = inputs[i - 1];
++                        ++i;
++                    }
+                 }
+             }
+            #endif
+@@ -1505,6 +1511,9 @@ public:
+ 
+                         outputs[i++] = data->outputs[b].channel_buffers_32[j];
+                     }
++                    // StreamingIdiot patch: a mono output bus drops the second channel of the pair
++                    if (b < 8 && fMonoBus[0][b] && data->outputs[b].num_channels == 1 && i < DISTRHO_PLUGIN_NUM_OUTPUTS)
++                        outputs[i++] = fDummyAudioBuffer;
+                 }
+             }
+            #endif
+@@ -2462,6 +2471,8 @@ private:
+     float* fDummyAudioBuffer;
+     bool* fParameterValuesChangedDuringProcessing; // basic offset + real
+    #if DISTRHO_PLUGIN_NUM_INPUTS > 0
++    // StreamingIdiot patch: stereo buses the host has set to mono (index 0 = output, 1 = input)
++    bool fMonoBus[2][8] = {};
+     bool fEnabledInputs[DISTRHO_PLUGIN_NUM_INPUTS];
+    #endif
+    #if DISTRHO_PLUGIN_NUM_OUTPUTS > 0
+@@ -2729,8 +2740,8 @@ private:
+         case 4: return V3_SPEAKER_L | V3_SPEAKER_R | V3_SPEAKER_LS | V3_SPEAKER_RS;
+         // regular 5.0
+         case 5: return V3_SPEAKER_L | V3_SPEAKER_R | V3_SPEAKER_LS | V3_SPEAKER_RS | V3_SPEAKER_C;
+-        // regular 6.0
+-        case 6: return V3_SPEAKER_L | V3_SPEAKER_R | V3_SPEAKER_LS | V3_SPEAKER_RS | V3_SPEAKER_SL | V3_SPEAKER_SR;
++        // 5.1 (StreamingIdiot patch: six channels are L R C LFE Ls Rs, as DAWs expect on a 5.1 track)
++        case 6: return V3_SPEAKER_L | V3_SPEAKER_R | V3_SPEAKER_C | V3_SPEAKER_LFE | V3_SPEAKER_LS | V3_SPEAKER_RS;
+         // regular 7.0
+         case 7: return V3_SPEAKER_L | V3_SPEAKER_R | V3_SPEAKER_LS | V3_SPEAKER_RS | V3_SPEAKER_SL | V3_SPEAKER_SR | V3_SPEAKER_C;
+         // regular 8.0
+@@ -2797,6 +2808,8 @@ private:
+             }
+ 
+             *speaker = getSpeakerArrangementForAudioPort<isInput>(busInfo, port.groupId, busId);
++            if (busId < 8 && fMonoBus[isInput ? 1 : 0][busId] && *speaker == (V3_SPEAKER_L | V3_SPEAKER_R))
++                *speaker = V3_SPEAKER_M;   // StreamingIdiot patch: running mono on a stereo bus
+             // d_debug("getAudioBusArrangement %d enabled by value %lx", busId, *speaker);
+             return true;
+         }
+@@ -2829,6 +2842,9 @@ private:
+ 
+             // d_debug("setAudioBusArrangement %d %d | %d %lx", (int)isInput, numBuses, busId, arr);
+ 
++            bool firstPortOfBus = true;
++            if (busId < 8) fMonoBus[isInput ? 1 : 0][busId] = false;
++
+             for (uint32_t i=0; i<numPorts; ++i)
+             {
+                 AudioPortWithBusId& port(fPlugin.getAudioPort(isInput, i));
+@@ -2842,6 +2858,17 @@ private:
+                 // get the only valid speaker arrangement for this bus, assuming enabled
+                 const v3_speaker_arrangement earr = getSpeakerArrangementForAudioPort<isInput>(busInfo, port.groupId, busId);
+ 
++                // StreamingIdiot patch: a stereo bus may run mono. The first port carries the
++                // signal; the input side copies it to the second port, the output's second is dropped.
++                if (earr == (V3_SPEAKER_L | V3_SPEAKER_R) && arr == V3_SPEAKER_M && busId < 8)
++                {
++                    fMonoBus[isInput ? 1 : 0][busId] = true;
++                    enabledPorts[i] = firstPortOfBus;
++                    firstPortOfBus = false;
++                    continue;
++                }
++                firstPortOfBus = false;
++
+                 // fail if host tries to map it to anything else
+                 // FIXME should we allow to map speaker to zero as a way to disable it?
+                 if (earr != arr /* && arr != 0 */)

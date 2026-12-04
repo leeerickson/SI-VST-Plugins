@@ -1,6 +1,7 @@
 // Room EQ - DPF plugin wrapper
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
+#include "PluginExtras.hpp"
 #include "RoomEqDSP.hpp"
 #include "MicCal.hpp"
 #include "SelfMeasure.hpp"
@@ -21,9 +22,18 @@ class PluginRoomEQ : public Plugin
 {
 public:
     PluginRoomEQ()
-        : Plugin(kRoomParamCount, 0, 4)   // states: mic calibration, mic device, speaker device, measurements
+        : Plugin(kRoomParamCount + 1, 0, 4)   // states: mic calibration, mic device, speaker device, measurements
     {
         engine.setSampleRate(getSampleRate());
+        glide.init(kRoomParamCount);
+        for (uint32_t i = 0; i < kRoomParamCount; ++i) {
+            const RoomParamInfo in = getRoomParamInfo(i);
+            glide.set(i, in.def);
+            // band gains and amount glide; measuring, test noise and switches act at once
+            const bool jump = in.output || in.toggle || in.integer || i == rMeasure || i == rTestNoise;
+            glide.setKind(i, jump ? afx::ParamGlide::kJump : afx::ParamGlide::kLinear, in.min, in.max);
+        }
+        bypass.init(2, 0);
         self.setHostParams(engine.params);
         SelfMeasure::registerFor(static_cast<Plugin*>(this), &self);
     }
@@ -56,6 +66,7 @@ protected:
 
     void initParameter(uint32_t index, Parameter& p) override
     {
+        if (index == kRoomParamCount) { p.initDesignation(kParameterDesignationBypass); return; }
         const RoomParamInfo info = getRoomParamInfo(index);
         p.name   = info.name;
         p.symbol = info.symbol;
@@ -105,30 +116,37 @@ protected:
         case rProgress: return sm ? self.progress() : engine.progress;
         case rMicLevel: return sm ? self.micLevel() : engine.micLevelDb;
         case rDevStatus: return sm ? (float)self.micStatus() : 0.f;
-        default: return index < kRoomParamCount ? engine.params[index] : 0.0f;
+        default:
+            if (index == kRoomParamCount) return bypass.isOn() ? 1.f : 0.f;
+            return index < kRoomParamCount ? glide.value(index) : 0.0f;
         }
     }
 
     void setParameterValue(uint32_t index, float value) override
     {
         // with a mic chosen in the plugin, noise and measuring run in SelfMeasure, never through the host
-        if (self.active() && (index == rMeasure || index == rTestNoise)) { engine.setParam(index, 0.f); return; }
-        engine.setParam(index, value);
+        if (index == kRoomParamCount) { bypass.setOn(value > 0.5f); return; }
+        if (self.active() && (index == rMeasure || index == rTestNoise)) value = 0.f;
+        glide.set(index, value);
     }
 
-    void activate() override { engine.reset(); }
+    void activate() override { glide.snap(); for (uint32_t i = 0; i < kRoomParamCount; ++i) engine.setParam(i, glide.value(i)); engine.reset(); bypass.reset(); }
 
     void sampleRateChanged(double newSampleRate) override { engine.setSampleRate(newSampleRate); }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
     {
         AFX_FTZ_ON();
-        engine.process(inputs[0], inputs[1], inputs[2], inputs[3], outputs[0], outputs[1], frames);
+        afx::RoomEqEngine* e = &engine;
+        afx::runChunked(frames, getSampleRate(), glide, bypass, [e](uint32_t i, float v) { e->setParam(i, v); },
+            inputs, 4, outputs, 2, [e](const float** in, float** out, uint32_t n) { e->process(in[0], in[1], in[2], in[3], out[0], out[1], n); });
         AFX_FTZ_OFF();
     }
 
 private:
     afx::RoomEqEngine engine;
+    afx::ParamGlide glide;
+    afx::SoftBypass bypass;
     SelfMeasure self;
     std::string micDevice, outDevice;
 

@@ -52,8 +52,10 @@ protected:
         const double m = vals[flMix] * 0.01, fb = vals[flFeedback] * 0.01;
         const bool thru = vals[flThru] > 0.5f;
         const double sign = (thru || fb < 0) ? -1.0 : 1.0;
-        const std::complex<double> zd = std::polar(1.0, -2 * kPi * f * dms * 0.001);
-        const std::complex<double> zm = thru ? std::polar(1.0, -2 * kPi * f * (double)vals[flManual] * 0.001) : std::complex<double>(1.0, 0.0);
+        // through-zero: dry delayed by a fixed 10.5 ms, wet at 10.5 ms + (sweep - Manual)
+        const double wetMs = thru ? std::max(0.05, FlangerEngine::kTzDryMs + dms - (double)vals[flManual]) : dms;
+        const std::complex<double> zd = std::polar(1.0, -2 * kPi * f * wetMs * 0.001);
+        const std::complex<double> zm = thru ? std::polar(1.0, -2 * kPi * f * FlangerEngine::kTzDryMs * 0.001) : std::complex<double>(1.0, 0.0);
         const std::complex<double> h = (1.0 - 0.5 * m) * zm + sign * 0.5 * m * zd / (1.0 - fb * zd);
         return 20.0 * std::log10(std::max(1e-6, std::abs(h)));
     }

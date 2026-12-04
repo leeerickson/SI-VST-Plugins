@@ -2,6 +2,7 @@
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
 #include "UpmixDSP.hpp"
+#include "PluginExtras.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 # include <xmmintrin.h>
@@ -21,11 +22,18 @@ class PluginUpmixer : public Plugin
 {
 public:
     PluginUpmixer()
-        : Plugin(kUpmixParamCount, 0, 0)
+        : Plugin(kUpmixParamCount + 1, 0, 0)
     {
         engine = new afx::UpmixEngine();
         engine->setSampleRate(getSampleRate());
         setLatency(afx::UpmixEngine::kLatency);
+        glide.init(kUpmixParamCount);
+        for (uint32_t i = 0; i < kUpmixParamCount; ++i) {
+            const UpmixParamInfo in = getUpmixParamInfo(i);
+            glide.set(i, in.def);
+            glide.setKind(i, (in.output || in.integer || in.boolean) ? afx::ParamGlide::kJump : in.log ? afx::ParamGlide::kLog : afx::ParamGlide::kLinear, in.min, in.max);
+        }
+        bypass.init(6, 4096); bypass.setLatency(afx::UpmixEngine::kLatency);
     }
     ~PluginUpmixer() override { delete engine; }
 
@@ -46,6 +54,7 @@ protected:
 
     void initParameter(uint32_t index, Parameter& p) override
     {
+        if (index == kUpmixParamCount) { p.initDesignation(kParameterDesignationBypass); return; }
         const UpmixParamInfo info = getUpmixParamInfo(index);
         p.name = info.name; p.symbol = info.symbol; p.unit = info.unit;
         p.ranges.min = info.min; p.ranges.max = info.max; p.ranges.def = info.def;
@@ -64,22 +73,32 @@ protected:
     float getParameterValue(uint32_t index) const override
     {
         if (index >= umLvlL && index <= umLvlRs) return engine->meter[index - umLvlL];
-        return index < kUpmixParamCount ? engine->params[index] : 0.f;
+        if (index == kUpmixParamCount) return bypass.isOn() ? 1.f : 0.f;
+        if (index >= kUpmixParamCount) return 0.f;
+        return getUpmixParamInfo(index).output ? engine->params[index] : glide.value(index);
     }
 
-    void setParameterValue(uint32_t index, float value) override { engine->setParam(index, value); }
-    void activate() override { engine->reset(); }
+    void setParameterValue(uint32_t index, float value) override
+    {
+        if (index == kUpmixParamCount) { bypass.setOn(value > 0.5f); return; }
+        glide.set(index, value);
+    }
+    void activate() override { glide.snap(); for (uint32_t i = 0; i < kUpmixParamCount; ++i) engine->setParam(i, glide.value(i)); engine->reset(); bypass.reset(); }
     void sampleRateChanged(double newSampleRate) override { engine->setSampleRate(newSampleRate); }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
     {
         AFX_FTZ_ON();
-        engine->process(inputs, outputs, frames);
+        afx::UpmixEngine* e = engine;
+        afx::runChunked(frames, getSampleRate(), glide, bypass, [e](uint32_t i, float v) { e->setParam(i, v); },
+            inputs, 6, outputs, 6, [e](const float** in, float** out, uint32_t n) { e->process(in, out, n); });
         AFX_FTZ_OFF();
     }
 
 private:
     afx::UpmixEngine* engine;   // large (STFT buffers), so it lives on the heap
+    afx::ParamGlide glide;
+    afx::SoftBypass bypass;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginUpmixer)
 };
 

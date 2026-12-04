@@ -10,7 +10,7 @@ include ../../dpf/Makefile.plugins.mk
 
 BUILD_CXX_FLAGS += -I../../common
 
-TARGETS = vst3 clap
+TARGETS = vst3 clap vst2
 
 ifneq ($(WINDOWS),true)
 TARGETS += lv2_sep

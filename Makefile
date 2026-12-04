@@ -42,6 +42,7 @@ test:
 	$(CXX) -O2 -std=c++17 -o bin-test-upmix test/test_upmix.cpp && ./bin-test-upmix
 	$(CXX) -O2 -std=c++11 -o bin-test-fx test/test_fx.cpp && ./bin-test-fx
 	$(CXX) -O2 -std=c++11 -o bin-test-orbit test/test_orbit.cpp && ./bin-test-orbit
+	$(CXX) -O2 -std=c++11 -o bin-test-extras test/test_extras.cpp && ./bin-test-extras
 	mkdir -p build-test && for f in $(RNNOISE_SRC); do $(CC) -O2 -w -Ithirdparty/rnnoise/include -c thirdparty/rnnoise/src/$$f.c -o build-test/$$f.o || exit 1; done
 	$(CXX) -O2 -std=c++17 -Ithirdparty/rnnoise/include -o bin-test-voicestudio test/test_voicestudio.cpp build-test/*.o -lm && ./bin-test-voicestudio
 

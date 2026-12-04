@@ -11,7 +11,7 @@ include ../../dpf/Makefile.plugins.mk
 BUILD_CXX_FLAGS += -I../../common
 
 # single-binary formats only (the UI lists capture devices through the plugin's MicCapture code)
-TARGETS = vst3 clap
+TARGETS = vst3 clap vst2
 
 ifneq ($(WINDOWS),true)
 LINK_FLAGS += -lpthread -ldl

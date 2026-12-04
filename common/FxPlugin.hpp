@@ -5,6 +5,7 @@
 //   FX_LABEL, FX_DESCRIPTION
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
+#include "PluginExtras.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 # include <xmmintrin.h>
@@ -21,19 +22,34 @@
 #ifndef FX_LATENCY
 # define FX_LATENCY 0
 #endif
+// FX_DYNAMIC_LATENCY 1: the engine has latency() (samples), which can change with its settings
+#ifndef FX_DYNAMIC_LATENCY
+# define FX_DYNAMIC_LATENCY 0
+#endif
 
 START_NAMESPACE_DISTRHO
 
 class FxPlugin : public Plugin
 {
 public:
+    enum { kBypass = FX_ENGINE::kCount };
+
     FxPlugin()
-        : Plugin(FX_ENGINE::kCount, 0, 0)
+        : Plugin(FX_ENGINE::kCount + 1, 0, 0)
     {
         engine = new FX_ENGINE();
         engine->setSampleRate(getSampleRate());
+        glide.init(FX_ENGINE::kCount);
+        for (uint32_t i = 0; i < (uint32_t)FX_ENGINE::kCount; ++i) {
+            const FxParam& in = FX_ENGINE::info(i);
+            glide.set(i, in.def);
+            const bool jump = (in.flags & (fxOut | fxInt | fxBool)) != 0;
+            glide.setKind(i, jump ? afx::ParamGlide::kJump : (in.flags & fxLog) ? afx::ParamGlide::kLog : afx::ParamGlide::kLinear, in.min, in.max);
+        }
+        bypass.init(2, 48000);
 #if FX_LATENCY
         setLatency(FX_ENGINE::kLatency);
+        bypass.setLatency(FX_ENGINE::kLatency);
 #endif
     }
     ~FxPlugin() override { delete engine; }
@@ -54,6 +70,7 @@ protected:
 
     void initParameter(uint32_t index, Parameter& p) override
     {
+        if (index == kBypass) { p.initDesignation(kParameterDesignationBypass); return; }
         const FxParam& in = FX_ENGINE::info(index);
         p.name = in.name; p.symbol = in.symbol; p.unit = in.unit;
         p.ranges.min = in.min; p.ranges.max = in.max; p.ranges.def = in.def;
@@ -72,12 +89,18 @@ protected:
 
     float getParameterValue(uint32_t index) const override
     {
+        if (index == kBypass) return bypass.isOn() ? 1.f : 0.f;
         if (FX_ENGINE::info(index).flags & fxOut) return engine->output(index);
-        return index < (uint32_t)FX_ENGINE::kCount ? engine->params[index] : 0.f;
+        return index < (uint32_t)FX_ENGINE::kCount ? glide.value(index) : 0.f;
     }
 
-    void setParameterValue(uint32_t index, float value) override { engine->setParam(index, value); }
-    void activate() override { engine->reset(); }
+    // the host's value is the glide target; the engine follows it smoothly in run()
+    void setParameterValue(uint32_t index, float value) override
+    {
+        if (index == kBypass) { bypass.setOn(value > 0.5f); return; }
+        glide.set(index, value);
+    }
+    void activate() override { glide.snap(); for (uint32_t i = 0; i < (uint32_t)FX_ENGINE::kCount; ++i) engine->setParam(i, glide.value(i)); engine->reset(); bypass.reset(); }
     void sampleRateChanged(double sr) override { engine->setSampleRate(sr); }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
@@ -86,13 +109,24 @@ protected:
         const TimePosition& tp = getTimePosition();
         if (tp.bbt.valid) engine->setTempo(tp.bbt.beatsPerMinute);
 #endif
+#if FX_DYNAMIC_LATENCY
+        const uint32_t lat = engine->latency();
+        if (lat != lastLatency) { lastLatency = lat; setLatency(lat); bypass.setLatency(lat); }
+#endif
         AFX_FTZ_ON();
-        engine->process(inputs[0], inputs[1], outputs[0], outputs[1], frames);
+        FX_ENGINE* e = engine;
+        afx::runChunked(frames, getSampleRate(), glide, bypass,
+            [e](uint32_t i, float v) { e->setParam(i, v); },
+            inputs, 2, outputs, 2,
+            [e](const float** in, float** out, uint32_t n) { e->process(in[0], in[1], out[0], out[1], n); });
         AFX_FTZ_OFF();
     }
 
 private:
     FX_ENGINE* engine;
+    afx::ParamGlide glide;
+    afx::SoftBypass bypass;
+    uint32_t lastLatency = 0;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FxPlugin)
 };
 

@@ -2,6 +2,7 @@
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
 #include "AudioFixerDSP.hpp"
+#include "PluginExtras.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 # include <xmmintrin.h>
@@ -18,9 +19,17 @@ class PluginAudioFixer : public Plugin
 {
 public:
     PluginAudioFixer()
-        : Plugin(kParamCount, 0, 0)
+        : Plugin(kParamCount + 1, 0, 0)
     {
         engine.setSampleRate(getSampleRate());
+        glide.init(kParamCount);
+        for (uint32_t i = 0; i < kParamCount; ++i) {
+            const ParamInfo in = getParamInfo(i);
+            glide.set(i, in.def);
+            const bool jump = in.output || in.toggle || isIntegerParam(i);
+            glide.setKind(i, jump ? afx::ParamGlide::kJump : in.log ? afx::ParamGlide::kLog : afx::ParamGlide::kLinear, in.min, in.max);
+        }
+        bypass.init(2, 0);
     }
 
 protected:
@@ -39,6 +48,7 @@ protected:
 
     void initParameter(uint32_t index, Parameter& p) override
     {
+        if (index == kParamCount) { p.initDesignation(kParameterDesignationBypass); return; }
         const ParamInfo info = getParamInfo(index);
         p.name   = info.name;
         p.symbol = info.symbol;
@@ -79,28 +89,34 @@ protected:
         case pDeessGR:   return engine.meterDeessGR;
         case pRiderGain: return engine.meterRider;
         case pLoudness:  return engine.meterLufs;
-        default: return index < kParamCount ? engine.params[index] : 0.0f;
+        case kParamCount: return bypass.isOn() ? 1.f : 0.f;
+        default: return index < kParamCount ? glide.value(index) : 0.0f;
         }
     }
 
     void setParameterValue(uint32_t index, float value) override
     {
-        engine.setParam(index, value);
+        if (index == kParamCount) { bypass.setOn(value > 0.5f); return; }
+        glide.set(index, value);
     }
 
-    void activate() override { engine.reset(); }
+    void activate() override { glide.snap(); for (uint32_t i = 0; i < kParamCount; ++i) engine.setParam(i, glide.value(i)); engine.reset(); bypass.reset(); }
 
     void sampleRateChanged(double newSampleRate) override { engine.setSampleRate(newSampleRate); }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
     {
         AFX_FTZ_ON();
-        engine.process(inputs[0], inputs[1], outputs[0], outputs[1], frames);
+        afx::AudioFixerEngine* e = &engine;
+        afx::runChunked(frames, getSampleRate(), glide, bypass, [e](uint32_t i, float v) { e->setParam(i, v); },
+            inputs, 2, outputs, 2, [e](const float** in, float** out, uint32_t n) { e->process(in[0], in[1], out[0], out[1], n); });
         AFX_FTZ_OFF();
     }
 
 private:
     afx::AudioFixerEngine engine;
+    afx::ParamGlide glide;
+    afx::SoftBypass bypass;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginAudioFixer)
 };

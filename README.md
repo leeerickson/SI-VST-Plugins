@@ -1,6 +1,28 @@
 # StreamingIdiot Plugins
 
-Thirteen audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Thirteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+
+## Install (Windows)
+
+1. Go to **[Releases → latest](https://github.com/leeerickson/SI-VST-Plugins/releases/latest)** and download `StreamingIdiot-Plugins-Setup-….exe`.
+2. Run it. Leave everything ticked, or untick plugins and formats you don't want. If Windows says "Windows protected your PC", click **More info → Run anyway** (the installer isn't code-signed yet).
+3. Rescan plugins in your host:
+   - **Adobe Audition:** Effects → Audio Plug-In Manager → Scan for Plug-Ins. They appear under Effects → VST3 → StreamingIdiot.
+   - **OBS Studio:** right-click an audio source → Filters → + → VST 2.x Plug-in, and pick an "SI …" plugin. Restart OBS if it was open during the install.
+
+| Format | Installed to | For |
+|---|---|---|
+| VST3 | `C:\Program Files\Common Files\VST3\StreamingIdiot` | Audition, Premiere, most DAWs |
+| VST2 | `C:\Program Files\VSTPlugins\SI ….dll` | OBS Studio, older hosts |
+| CLAP | `C:\Program Files\Common Files\CLAP\StreamingIdiot` | Bitwig, REAPER |
+
+Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy files by hand? The release also has a `.zip` with `VST3`, `VST2` and `CLAP` folders; copy them to the places above.
+
+### In every plugin
+- **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
+- **Click-free bypass:** the host's bypass button fades over 20 ms and stays in time with the plugin's latency, so bypassing never causes a comb-filter blip.
+- **Mono tracks:** the stereo plugins load on mono tracks as well as stereo (VST3).
+- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, and SI Flanger in Through-zero mode), so tracks stay lined up.
 
 ## Audio Fixer
 
@@ -142,6 +164,7 @@ Presets: Classic Ensemble, Poly Synth I (0.5 Hz) and II (0.83 Hz) (the two speed
 
 ### SI Flanger
 A swept delay (0.1–10 ms, exponential sweep) mixed with the dry signal, with positive or negative feedback, stereo phase offset and a **Through-zero** mode that also delays the dry path so the sweep passes through it, like two tape machines. The screen draws the comb filter it is making right now, with faint curves at each end of the sweep.
+Through-zero mode adds a fixed 10.5 ms of latency, which the plugin reports so your host lines it up.
 Presets: Jet Plane, Tape Flange (Through-Zero), Slow Swirl, Metallic Comb, Hollow (Negative), Fast Wobble, Drum Bus Sweep, Stereo Spin, Subtle Motion.
 
 ### SI Delay
@@ -186,6 +209,4 @@ make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64
 
 Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
 
-Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
-
-Install on Windows by copying the `.vst3` folders to `C:\Program Files\Common Files\VST3\` and rescanning plugins in your DAW.
+Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. Pushing a tag such as `v1.2.0` also publishes a GitHub Release with the installer and a zip, which is what the **Releases → latest** link points to. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).
