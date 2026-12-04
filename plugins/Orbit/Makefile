@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+# SI Orbit - built with DPF
+
+NAME = si_orbit
+
+FILES_DSP = PluginOrbit.cpp
+FILES_UI  = UIOrbit.cpp
+
+include ../../dpf/Makefile.plugins.mk
+
+BUILD_CXX_FLAGS += -I../../common
+
+TARGETS = vst3 clap
+
+ifneq ($(WINDOWS),true)
+TARGETS += lv2_sep
+endif
+
+all: $(TARGETS)

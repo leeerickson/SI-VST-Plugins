@@ -817,7 +817,7 @@ private:
 // shadow (like the play button). Beside it, a heavy uppercase wordmark: the first word in
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
-             kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq };
+             kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -914,6 +914,15 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
         g.strokeWidth(s * 0.08f); g.stroke();
         g.beginPath(); g.circle(cx - s * 0.12f, cy - s * 0.30f, s * 0.09f); g.fill();
         g.beginPath(); g.circle(cx + s * 0.22f, cy + s * 0.26f, s * 0.09f); g.fill();
+        break; }
+    case kGlyphOrbit: {   // a head with a sound orbiting it, trail fading behind
+        g.beginPath(); g.circle(cx, cy, s * 0.15f); g.fill();
+        g.beginPath(); g.ellipse(cx, cy, s * 0.42f, s * 0.26f); g.strokeColor(withAlpha(c, 0.45f)); g.strokeWidth(s * 0.05f); g.stroke();
+        for (int k = 0; k < 5; ++k) {
+            const float a = -0.5f - k * 0.38f;
+            g.beginPath(); g.circle(cx + std::cos(a) * s * 0.42f, cy + std::sin(a) * s * 0.26f, s * (0.11f - 0.016f * k));
+            g.fillColor(withAlpha(c, 1.f - 0.18f * k)); g.fill();
+        }
         break; }
     case kGlyphUpmix: {   // a play button in the middle, five speakers around it
         const float t = s * 0.22f;

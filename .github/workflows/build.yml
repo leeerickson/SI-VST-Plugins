@@ -28,8 +28,8 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          cp -r bin/si_audiofixer.vst3 bin/si_roomeq.vst3 bin/si_midverb.vst3 bin/si_voicestudio.vst3 bin/si_midecho.vst3 bin/si_upmixer.vst3 bin/si_chorus.vst3 bin/si_flanger.vst3 bin/si_delay.vst3 bin/si_reverb.vst3 bin/si_compressor.vst3 bin/si_eq.vst3 dist/
-          cp bin/si_audiofixer.clap bin/si_roomeq.clap bin/si_midverb.clap bin/si_voicestudio.clap bin/si_midecho.clap bin/si_upmixer.clap bin/si_chorus.clap bin/si_flanger.clap bin/si_delay.clap bin/si_reverb.clap bin/si_compressor.clap bin/si_eq.clap dist/ || true
+          cp -r bin/si_audiofixer.vst3 bin/si_roomeq.vst3 bin/si_midverb.vst3 bin/si_voicestudio.vst3 bin/si_midecho.vst3 bin/si_upmixer.vst3 bin/si_chorus.vst3 bin/si_flanger.vst3 bin/si_delay.vst3 bin/si_reverb.vst3 bin/si_compressor.vst3 bin/si_eq.vst3 bin/si_orbit.vst3 dist/
+          cp bin/si_audiofixer.clap bin/si_roomeq.clap bin/si_midverb.clap bin/si_voicestudio.clap bin/si_midecho.clap bin/si_upmixer.clap bin/si_chorus.clap bin/si_flanger.clap bin/si_delay.clap bin/si_reverb.clap bin/si_compressor.clap bin/si_eq.clap bin/si_orbit.clap dist/ || true
           cp README.md dist/
 
       - uses: actions/upload-artifact@v4

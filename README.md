@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Twelve audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Thirteen audio effect plugins (VST3 + CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Audio Fixer
 
@@ -160,6 +160,20 @@ Presets: Vocal Leveler (3:1), Broadcast Voice (4:1), Podcast Smooth (2.5:1, RMS)
 High-pass and low-pass (12, 24 or 48 dB/octave Butterworth), low and high shelves, and three bells with Q from 0.1 to 18. Drag a handle on the curve for frequency and gain, scroll over a bell for its width, double-click to reset; the knobs below mirror every band.
 Presets: Telephone (300 Hz–3.4 kHz, the standard phone band), AM Radio (200 Hz–5 kHz), Broadcast Voice, Podcast Clarity, Vocal Presence, De-Mud, Add Air, Loudness Contour (equal-loudness boost for quiet listening), Smile Curve, Kick Punch, Hum Notch 60 Hz (North America) and 50 Hz (Europe/Asia) with harmonics, Rumble Filter (30 Hz).
 
+## SI Orbit
+
+Psychoacoustic motion: makes a sound bounce around in space and drift behind the listener.
+
+- **Doubled doubled:** two chorus voices per side (13/23 ms left, 17/29 ms right), each drifting at its own speed, so left and right never match.
+- **Orbit:** flies the sound around your head along a **Path** (Circle, Figure 8, Front-Back, Spiral, Wander) at **Orbit Speed**, using the cues your ears use: the level difference between ears (up to ~12 dB), the timing difference (up to ~0.66 ms), head shadow on the far ear, and air absorption with **Distance**.
+- **Behind:** as the path swings behind you, the sound takes on the tone of sound arriving from behind (duller around 4 kHz, a little fuller near 1 kHz and 11 kHz, after Blauert's directional bands) and left and right are made less alike. This is strongest on headphones; on speakers it mostly reads as very wide, outside the speakers.
+- **Flange:** a crazy-slow flanger on each side (down to one sweep every 100 seconds), with left and right sweeping in opposite directions; its repeats stay between **Low Cut** and **High Cut**.
+- **Two rooms:** a different reverb on each side; **L/R Skew** pulls them apart in size, decay and pre-delay. Lows and highs are kept out of both.
+- **Chaos:** slow random walks that keep nudging the path, speeds, voices and room balance, so it never repeats.
+- **Crazy Town:** the big button in the header throws every setting somewhere wild. Press it again for a new trip.
+- **Mono check** folds the output to mono, because the behind tricks partly cancel in mono.
+- **Presets:** Slow Halo, Behind You, Swirling Choir, Haunted Hall, Out-of-Body, Fly-by, Ghost Whisper, Seasick, Gentle Width, Start Fresh.
+
 ## Building
 
 ```bash
@@ -170,7 +184,7 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
 
 Every push to GitHub builds the Windows plugins automatically (`.github/workflows/build.yml`). Download them from the run's **Artifacts**.
 
