@@ -49,6 +49,7 @@ Name: "plug\si_upmixer"; Description: "Upmixer  -  Stereo to 5.1 rooms and outdo
 Name: "plug\si_orbit"; Description: "SI Orbit  -  Psychoacoustic sound that moves around and behind you"; Types: full custom
 Name: "plug\si_leveler"; Description: "SI Leveler  -  Every song and clip at the same loudness"; Types: full custom
 Name: "plug\si_limiter"; Description: "SI Limiter  -  True-peak safety limiter"; Types: full custom
+Name: "plug\si_harmony"; Description: "SI Harmony  -  Natural backing-vocal harmonies from your lead vocal"; Types: full custom
 Name: "plug\si_chorus"; Description: "SI Chorus  -  Chorus"; Types: full custom
 Name: "plug\si_flanger"; Description: "SI Flanger  -  Flanger with through-zero mode"; Types: full custom
 Name: "plug\si_delay"; Description: "SI Delay  -  Delay"; Types: full custom
@@ -84,6 +85,9 @@ Source: "{#Src}\CLAP\si_leveler.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdio
 Source: "{#Src}\VST3\si_limiter.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_limiter.vst3"; Components: plug\si_limiter and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Src}\VST2\SI Limiter.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_limiter and fmt\vst2; Flags: ignoreversion
 Source: "{#Src}\CLAP\si_limiter.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_limiter and fmt\clap; Flags: ignoreversion
+Source: "{#Src}\VST3\si_harmony.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_harmony.vst3"; Components: plug\si_harmony and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Src}\VST2\SI Harmony.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_harmony and fmt\vst2; Flags: ignoreversion
+Source: "{#Src}\CLAP\si_harmony.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_harmony and fmt\clap; Flags: ignoreversion
 Source: "{#Src}\VST3\si_chorus.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_chorus.vst3"; Components: plug\si_chorus and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Src}\VST2\SI Chorus.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_chorus and fmt\vst2; Flags: ignoreversion
 Source: "{#Src}\CLAP\si_chorus.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_chorus and fmt\clap; Flags: ignoreversion

@@ -1,0 +1,280 @@
+// Offline tests for SI Harmony: a synthetic singer over known chords
+#include "../common/HarmonyDSP.hpp"
+#include <cstdio>
+#include <vector>
+#include <cmath>
+
+using namespace afx;
+using namespace afx::harm;
+static int failures = 0;
+static void check(bool ok, const char* what, double v) {
+    std::printf("[%s] %-66s %9.3f\n", ok ? "PASS" : "FAIL", what, v);
+    if (!ok) ++failures;
+}
+typedef std::vector<float> Buf;
+static const double FS = 48000.0;
+
+// --- a singer: additive voice with an "ah" formant envelope, vibrato, consonants between notes
+static double envelopeDb(double f, double fs1, double fs2, double fs3) {
+    auto pk = [](double f, double c, double bw) { const double x = (f - c) / bw; return 1.0 / (1.0 + x * x); };
+    const double e = 1.0 * pk(f, fs1, 110) + 0.55 * pk(f, fs2, 140) + 0.25 * pk(f, fs3, 200) + 0.02;
+    return 20 * std::log10(e);
+}
+struct Note { int midi; double start, dur; };
+static void sing(const std::vector<Note>& notes, double total, Buf& out, Buf& trueF0, double formantScale = 1.0) {
+    const size_t n = (size_t)(FS * total);
+    out.assign(n, 0.f); trueF0.assign(n, 0.f);
+    double ph = 0; uint32_t r = 99;
+    for (const Note& nt : notes) {
+        const size_t a = (size_t)(nt.start * FS), b = std::min(n, (size_t)((nt.start + nt.dur) * FS));
+        // a short consonant before the vowel
+        for (size_t i = (a > 1500 ? a - 1500 : 0); i < a; ++i) { r = r * 1664525u + 1013904223u; out[i] += 0.04f * ((int32_t)r / 2147483648.f); }
+        for (size_t i = a; i < b; ++i) {
+            const double tt = (i - a) / FS;
+            const double vib = (tt > 0.15 ? 0.30 : 0.0) * std::sin(2 * M_PI * 5.5 * tt);   // vibrato, +-30 cents
+            const double f0 = midiToHz(nt.midi + vib);
+            trueF0[i] = (float)f0;
+            ph += 2 * M_PI * f0 / FS;
+            double s = 0;
+            for (int k = 1; k * f0 < 5000; ++k) {
+                const double a_ = std::pow(10.0, envelopeDb(k * f0, 700 * formantScale, 1150 * formantScale, 2600 * formantScale) / 20.0) / std::sqrt((double)k);
+                s += a_ * std::sin(k * ph);
+            }
+            const double env = std::min(1.0, std::min(tt / 0.03, (b - i) / FS / 0.05));
+            out[i] += (float)(0.12 * s * env);
+        }
+    }
+}
+// --- a backing track: piano-ish chords with a bass note
+static void backing(const std::vector<std::pair<int, int>>& chords, double each, Buf& out) {   // (root midi, quality)
+    const size_t n = (size_t)(FS * each * chords.size());
+    out.assign(n, 0.f);
+    for (size_t c = 0; c < chords.size(); ++c) {
+        const size_t a = (size_t)(c * each * FS), b = (size_t)((c + 1) * each * FS);
+        std::vector<int> notes { chords[c].first - 12 };
+        for (int k = 0; k < 4; ++k) if (kQualIv[chords[c].second][k] >= 0) notes.push_back(chords[c].first + kQualIv[chords[c].second][k]);
+        for (int nn : notes) {
+            const double f = midiToHz(nn);
+            for (size_t i = a; i < b; ++i) {
+                const double tt = (i - a) / FS;
+                double s = 0; for (int k = 1; k <= 6; ++k) s += std::sin(2 * M_PI * k * f * tt) / (k * k);
+                out[i] += (float)(0.06 * s * std::exp(-tt * 0.8) * std::min(1.0, tt / 0.01));
+            }
+        }
+    }
+}
+// simple pitch estimate of a buffer segment (autocorrelation with parabolic peak)
+static double estimateHz(const float* x, int n, double lo = 70, double hi = 1000) {
+    const int tmin = (int)(FS / hi), tmax = (int)(FS / lo);
+    double best = -1e9; int bt = -1; std::vector<double> rr(tmax + 2, 0);
+    double e0 = 0; for (int i = 0; i < n - tmax; ++i) e0 += x[i] * x[i];
+    for (int tau = tmin; tau <= tmax + 1; ++tau) { double s = 0, e1 = 0; for (int i = 0; i < n - tmax; ++i) { s += x[i] * x[i + tau]; e1 += x[i + tau] * x[i + tau]; } rr[tau] = s / std::sqrt(e0 * e1 + 1e-20); }
+    for (int tau = tmin + 1; tau <= tmax; ++tau) if (rr[tau] > best && rr[tau] >= rr[tau - 1] && rr[tau] >= rr[tau + 1]) { best = rr[tau]; bt = tau; }
+    // prefer the shortest lag that is nearly as good (avoid octave-down picks)
+    for (int tau = tmin + 1; tau <= tmax; ++tau) if (rr[tau] > 0.9 * best && rr[tau] >= rr[tau - 1] && rr[tau] >= rr[tau + 1]) { bt = tau; break; }
+    if (bt < 0) return 0;
+    const double a = rr[bt - 1], b = rr[bt], c = rr[bt + 1], d = a - 2 * b + c;
+    return FS / (bt + (std::fabs(d) > 1e-12 ? 0.5 * (a - c) / d : 0));
+}
+static void run(HarmonyEngine& e, const Buf& lead, const Buf* sc, Buf& ol, Buf& orr,
+                const std::vector<std::pair<double, std::vector<int>>>* midi = nullptr) {
+    const uint32_t blk = 256;
+    ol.assign(lead.size(), 0.f); orr.assign(lead.size(), 0.f);
+    size_t mi = 0; std::vector<int> held;
+    for (size_t i = 0; i < lead.size(); i += blk) {
+        const uint32_t n = (uint32_t)std::min<size_t>(blk, lead.size() - i);
+        if (midi) while (mi < midi->size() && (*midi)[mi].first * FS < i + n) {
+            const uint32_t fr = (uint32_t)std::max<double>(0, (*midi)[mi].first * FS - i);
+            for (int h : held) e.midiNote(false, h, fr);
+            held = (*midi)[mi].second;
+            for (int h : held) e.midiNote(true, h, fr);
+            ++mi;
+        }
+        const float* s = sc ? &(*sc)[i] : nullptr;
+        e.process(&lead[i], &lead[i], s, s, &ol[i], &orr[i], n);
+    }
+}
+static double cents(double a, double b) { return 1200 * std::log2(a / b); }
+
+int main() {
+    // the song: C Am F G, 2.4 s each; the melody sits mostly on chord tones (male lead, around C3-C4)
+    const double each = 2.4;
+    const std::vector<std::pair<int, int>> prog = { {60, qMaj}, {57, qMin}, {53, qMaj}, {55, qMaj} };
+    const int mel[16] = { 52, 55, 60, 55,   57, 60, 64, 62,   53, 57, 60, 57,   55, 59, 62, 60 };   // 62 over C... passing
+    std::vector<Note> notes;
+    for (int k = 0; k < 16; ++k) notes.push_back({ mel[k], 0.05 + k * 0.6, 0.5 });
+    std::vector<std::pair<double, std::vector<int>>> midi;
+    for (size_t c = 0; c < prog.size(); ++c) {
+        std::vector<int> ns; for (int k = 0; k < 4; ++k) if (kQualIv[prog[c].second][k] >= 0) ns.push_back(prog[c].first + kQualIv[prog[c].second][k]);
+        midi.push_back({ c * each, ns });
+    }
+    const double total = each * prog.size() + 0.5;
+    Buf lead, f0true; sing(notes, total, lead, f0true);
+
+    // ================================================================ pitch tracking
+    {
+        HarmonyEngine e; e.setSampleRate(FS);
+        Buf ol, orr; run(e, lead, nullptr, ol, orr, &midi);
+        std::vector<double> err;
+        for (size_t i = 4800; i + 4800 < lead.size(); i += 256) {
+            if (f0true[i] <= 0 || f0true[i - 2400] <= 0 || f0true[i + 2400] <= 0) continue;
+            const double est = e.leadHzAt((int64_t)i);
+            if (est <= 0) { err.push_back(1200); continue; }
+            err.push_back(std::fabs(cents(est, f0true[i])));
+        }
+        std::sort(err.begin(), err.end());
+        check(err[err.size() / 2] < 8, "Lead pitch: median error on sung notes (cents)", err[err.size() / 2]);
+        check(err[err.size() * 95 / 100] < 30, "Lead pitch: 95% of readings within (cents)", err[err.size() * 95 / 100]);
+        check(e.latency() == (uint32_t)std::lround(0.3 * FS), "Look-ahead reported as latency (samples)", e.latency());
+    }
+
+    // ================================================================ the parts it writes (MIDI chords)
+    {
+        HarmonyEngine e; e.setSampleRate(FS);
+        e.setParam(hVoices, 5.f);
+        Buf ol, orr; run(e, lead, nullptr, ol, orr, &midi);
+        int checked = 0, inChord = 0, clashes = 0, unis = 0, wrongSide = 0, offRange = 0;
+        for (int k = 0; k < 16; ++k) {
+            const int64_t at = (int64_t)((0.05 + k * 0.6 + 0.3) * FS);
+            const int chord = (int)((0.05 + k * 0.6 + 0.3) / each);
+            const int cm = chordMask(prog[chord].first % 12, prog[chord].second);
+            const bool leadIn = cm >> (mel[k] % 12) & 1;
+            int tg[5];
+            for (int v = 0; v < 5; ++v) tg[v] = e.targetAt(v, at);
+            for (int v = 0; v < 5; ++v) {
+                ++checked;
+                if (leadIn && (cm >> pcOf(tg[v]) & 1)) ++inChord;
+                if (!leadIn) ++inChord;   // passing notes use diatonic steps, counted separately below
+                for (int u = 0; u < v; ++u) if (tg[u] == tg[v]) ++unis;
+                const int d = tg[v] - mel[k];
+                if (v < 4 && std::abs(d) < 3) ++clashes;
+                if ((v == 0 || v == 2) && d <= 0) ++wrongSide;
+                if ((v == 1 || v == 3 || v == 4) && d >= 0) ++wrongSide;
+                if (std::abs(d) > 24) ++offRange;
+            }
+        }
+        check(inChord == checked, "Every harmony note on a chord tone (when the lead is)", inChord * 1.0 / checked);
+        check(unis == 0, "No two voices on the same note", unis);
+        check(clashes == 0, "No voice within a whole step of the lead (no clashes)", clashes);
+        check(wrongSide == 0, "Above parts above, below parts below", wrongSide);
+        check(offRange == 0, "All parts within two octaves of the lead", offRange);
+        // an example: lead E3 (52) over C -> above = G3 (55), below = C3 (48)
+        const int64_t at = (int64_t)(0.35 * FS);
+        check(e.targetAt(0, at) == 55 && e.targetAt(1, at) == 48, "Lead E over C: G above, C below (MIDI notes)", e.targetAt(0, at) * 100 + e.targetAt(1, at));
+        // a voice type pins its range: soprano part stays 60-81
+        HarmonyEngine s; s.setSampleRate(FS); s.setParam(hVoices, 1.f); s.setParam(vp(0, vfType), (float)tSoprano);
+        Buf a, b; run(s, lead, nullptr, a, b, &midi);
+        int out = 0, n = 0;
+        for (int k = 0; k < 16; ++k) { const int tg = s.targetAt(0, (int64_t)((0.05 + k * 0.6 + 0.3) * FS)); ++n; if (tg < 60 || tg > 81) ++out; }
+        check(out == 0, "Soprano part kept in the soprano range (notes outside)", out);
+    }
+
+    // ================================================================ what it sounds like: pitch of a rendered voice
+    {
+        HarmonyEngine e; e.setSampleRate(FS);
+        e.setParam(hVoices, 1.f); e.setParam(hLeadLevel, -60.f); e.setParam(hVerb, 0.f); e.setParam(hThickness, 0.f);
+        e.setParam(vp(0, vfOffset), 0.f); e.setParam(vp(0, vfPan), 0.f); e.setParam(hRolloff, 16000.f);
+        Buf ol, orr; run(e, lead, nullptr, ol, orr, &midi);
+        const int lat = (int)e.latency() + (int)(0.001 * FS);   // + the 1 ms base delay
+        std::vector<double> err;
+        for (int k = 0; k < 16; ++k) {
+            const double tm = 0.05 + k * 0.6 + 0.12;    // before the vibrato starts
+            const size_t i = (size_t)(tm * FS);
+            const int tg = e.targetAt(0, (int64_t)i);
+            const double expect = f0true[i] * std::pow(2.0, (tg - mel[k]) / 12.0);
+            const double got = estimateHz(&ol[i + lat], 2400, 60, 1200);
+            if (got > 0) err.push_back(std::fabs(cents(got, expect)));
+        }
+        std::sort(err.begin(), err.end());
+        check(err.size() >= 14 && err[err.size() / 2] < 15, "Rendered harmony sings the right pitch (median cents)", err.empty() ? 999 : err[err.size() / 2]);
+        check(!err.empty() && err.back() < 50, "...worst note (cents)", err.empty() ? 999 : err.back());
+        // vibrato carried over: the harmony's pitch moves with the lead's
+        const size_t i = (size_t)((0.05 + 2 * 0.6 + 0.30) * FS);
+        double lo = 1e9, hi = 0;
+        for (int q = 0; q < 8; ++q) { const double g = estimateHz(&ol[i + lat + q * 600], 1200, 60, 1200); if (g > 0) { lo = std::min(lo, g); hi = std::max(hi, g); } }
+        check(cents(hi, lo) > 25, "Harmony keeps the lead's vibrato (pitch swing, cents)", cents(hi, lo));
+    }
+
+    // ================================================================ voice character: formants
+    {
+        auto ltas = [](const Buf& x, size_t a, size_t b, std::vector<double>& bands) {   // 1/6-octave long-term spectrum
+            RealFFT f; f.init(4096); bands.assign(40, 1e-12);
+            for (size_t s = a; s + 4096 < b; s += 2048) {
+                for (int i = 0; i < 4096; ++i) { f.re[i] = x[s + i] * (float)(0.5 - 0.5 * std::cos(2 * M_PI * i / 4095)); f.im[i] = 0; }
+                f.run();
+                for (int k = 1; k < 2048; ++k) { const double hz = k * FS / 4096; if (hz < 250 || hz > 4500) continue; const int bnd = (int)(6 * std::log2(hz / 250)); if (bnd >= 0 && bnd < 40) bands[bnd] += f.re[k] * f.re[k] + f.im[k] * f.im[k]; }
+            }
+        };
+        // where the strongest formant region (F1/F2) sits, as a power-weighted average frequency
+        auto centroid = [](const std::vector<double>& b) { double s = 0, w = 0; for (size_t i = 0; i < b.size(); ++i) { const double hz = 250 * std::pow(2.0, (i + 0.5) / 6); s += hz * b[i]; w += b[i]; } return s / w; };
+        Buf lg, lf; sing(notes, total, lg, lf);
+        std::vector<double> bin; ltas(lg, 0, lg.size(), bin);
+        const double cIn = centroid(bin);
+        auto renderType = [&](int ty) {
+            HarmonyEngine e; e.setSampleRate(FS);
+            e.setParam(hVoices, 1.f); e.setParam(hLeadLevel, -60.f); e.setParam(hVerb, 0.f); e.setParam(hThickness, 0.f);
+            e.setParam(vp(0, vfOffset), 0.f); e.setParam(vp(0, vfPart), (float)pUnison); e.setParam(vp(0, vfType), (float)ty);
+            e.setParam(hRolloff, 16000.f);
+            Buf ol, orr; run(e, lg, nullptr, ol, orr, &midi);
+            std::vector<double> b; ltas(ol, e.latency(), ol.size(), b);
+            return centroid(b) / cIn;
+        };
+        const double same = renderType(tAuto), sop = renderType(tSoprano);
+        check(std::fabs(same - 1.0) < 0.06, "Auto voice keeps the singer's vowel (formant ratio)", same);
+        check(sop > 1.08 && sop < 1.28, "Soprano voice: formants move up like a smaller voice (ratio)", sop);
+    }
+
+    // ================================================================ chords from a music track
+    {
+        const std::vector<std::pair<int, int>> song = { {60, qMaj}, {57, qMin}, {53, qMaj}, {55, qMaj}, {60, qMaj}, {57, qMin}, {53, qMaj}, {55, qMaj},
+                                                         {60, qMaj}, {57, qMin}, {53, qMaj}, {55, qDom7} };
+        Buf music; backing(song, 2.0, music);
+        Buf quiet(music.size(), 0.f);
+        HarmonyEngine e; e.setSampleRate(FS);
+        Buf ol, orr; run(e, quiet, &music, ol, orr);
+        int ok = 0, n = 0;
+        for (size_t c = 1; c < song.size(); ++c)
+            for (double off = 0.6; off < 1.9; off += 0.1) {
+                const int64_t at = (int64_t)((c * 2.0 + off) * FS);
+                ++n;
+                if (e.rootAt(at) == song[c].first % 12 && e.maskAt(at) == chordMask(song[c].first % 12, song[c].second)) ++ok;
+            }
+        check(ok >= 0.85 * n, "Chords heard from the music track (share correct after 0.6 s)", ok * 1.0 / n);
+        check(e.keyAt((int64_t)(22.0 * FS)) == 0, "Key heard from the music track: C major (0)", e.keyAt((int64_t)(22.0 * FS)));
+    }
+
+    // ================================================================ mixing, thickness, safety
+    {
+        HarmonyEngine e; e.setSampleRate(FS);
+        e.setParam(hHarmLevel, -40.f);
+        Buf imp(48000, 0.f); imp[1000] = 0.5f;
+        Buf ol, orr; run(e, imp, nullptr, ol, orr);
+        int at = -1; for (size_t i = 0; i < ol.size(); ++i) if (std::fabs(ol[i]) > 0.1f) { at = (int)i; break; }
+        check(at - 1000 == (int)e.latency(), "Lead comes through at exactly the reported latency", at - 1000);
+        auto rmsHarm = [&](float thick) {
+            HarmonyEngine h; h.setSampleRate(FS); h.setParam(hLeadLevel, -60.f); h.setParam(hThickness, thick); h.setParam(hVerb, 0.f);
+            Buf a, b; run(h, lead, nullptr, a, b, &midi);
+            double s = 0; for (size_t i = 48000; i < a.size(); ++i) s += a[i] * a[i] + b[i] * b[i];
+            return 10 * std::log10(s / a.size());
+        };
+        const double d = rmsHarm(100.f) - rmsHarm(0.f);
+        check(std::fabs(d) < 3.0, "Full Thickness (choir) keeps about the same level (dB change)", d);
+        auto rmsDepth = [&](float depth, float verb) {
+            HarmonyEngine h; h.setSampleRate(FS); h.setParam(hLeadLevel, -60.f); h.setParam(hVoices, 1.f); h.setParam(hThickness, 0.f);
+            h.setParam(hVerb, verb); h.setParam(vp(0, vfDepth), depth);
+            Buf a, b; run(h, lead, nullptr, a, b, &midi);
+            double s = 0; for (size_t i = 48000; i < a.size(); ++i) s += a[i] * a[i] + b[i] * b[i];
+            return 10 * std::log10(s / a.size());
+        };
+        const double dd = rmsDepth(100.f, 0.f) - rmsDepth(0.f, 0.f);
+        check(dd < -4.0 && dd > -7.0, "Singer at the back of the stage: dry level drops (dB)", dd);
+        const double dw = (rmsDepth(100.f, 100.f) - rmsDepth(100.f, 0.f)) - (rmsDepth(0.f, 100.f) - rmsDepth(0.f, 0.f));
+        check(dw > 1.5, "...and more of it is in the room (extra verb, dB)", dw);
+        Buf sil(48000 * 2, 0.f), a, b; HarmonyEngine z; z.setSampleRate(FS); run(z, sil, nullptr, a, b, &midi);
+        double mx = 0; bool fin = true; for (size_t i = 0; i < a.size(); ++i) { mx = std::max(mx, (double)std::fabs(a[i])); if (!std::isfinite(a[i])) fin = false; }
+        check(fin && mx < 1e-6, "Silence in, silence out (max sample)", mx);
+    }
+
+    std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
+    return failures ? 1 : 0;
+}

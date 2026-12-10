@@ -1,0 +1,305 @@
+// SI Harmony - UI. The screen shows what the harmonies are built on (key, chord, where the chords
+// come from) and a scrolling pitch roll: the lead in white and each harmony voice in its colour.
+// Below it, the stage: the lead singer front and centre, and the harmony singers you drag around
+// them (left/right = pan, front/back = distance). Then a strip per voice (part, voice type, level,
+// offset) and the controls for the whole stack.
+#include "DistrhoUI.hpp"
+#include "HarmonyDSP.hpp"
+#include "UiKit.hpp"
+#include "FxUIBase.hpp"
+#include <chrono>
+
+START_NAMESPACE_DISTRHO
+
+using namespace afx::harm;
+
+static constexpr float kSX = 24, kSY = 76, kSW = DISTRHO_UI_DEFAULT_WIDTH - 48, kSH = 196;
+static constexpr float kStageY = 286, kStageH = 222;
+static constexpr float kStripY = 522, kStripH = 140, kGap = 12;
+static constexpr float kStripW = (kSW - 4 * kGap) / 5.f;
+static constexpr int kHist = 240;   // 6 s at 25 ms
+
+static const Color kVoiceCol[kVoices] = {
+    Color(255, 196, 92), Color(110, 214, 196), Color(255, 132, 150), Color(150, 160, 255), Color(196, 230, 120)
+};
+
+static std::vector<Preset> harmPresets() {
+    return {
+        { "Pop Backing (2 parts)",    "a third above, a sixth below",   { {hVoices,2}, {hThickness,20}, {hVerb,30} } },
+        { "Country Third Above",      "one close harmony on top",       { {hVoices,1}, {vp(0,vfPart),pAbove}, {vp(0,vfPan),20}, {hThickness,0}, {hVerb,20}, {hHarmLevel,-5} } },
+        { "Three-Part Stack",         "above, below and on top",        { {hVoices,3} } },
+        { "Gospel Choir",             "five parts, wide and huge",      { {hVoices,5}, {hThickness,100}, {hVerb,55}, {hHarmLevel,-3}, {vp(0,vfDepth),45}, {vp(1,vfDepth),45}, {vp(2,vfDepth),75}, {vp(3,vfDepth),75}, {vp(4,vfDepth),95} } },
+        { "Barbershop (4 part)",      "tenor, baritone, bass + lead",   { {hVoices,3}, {vp(0,vfPart),pAbove}, {vp(0,vfType),tTenor}, {vp(1,vfPart),pBelow}, {vp(1,vfType),tBaritone},
+                                                                          {vp(2,vfPart),pOctaveDown}, {vp(2,vfType),tBass}, {vp(2,vfPan),0}, {hThickness,0}, {hVerb,15} } },
+        { "Female Backing Singers",   "soprano and alto parts",         { {hVoices,3}, {vp(0,vfType),tSoprano}, {vp(1,vfType),tAlto}, {vp(2,vfType),tSoprano}, {hThickness,30} } },
+        { "Male Backing Singers",     "tenor and baritone parts",       { {hVoices,3}, {vp(0,vfType),tTenor}, {vp(1,vfType),tBaritone}, {vp(2,vfType),tTenor}, {hThickness,30} } },
+        { "Octave Down Double",       "a deep voice under the lead",    { {hVoices,1}, {vp(0,vfPart),pOctaveDown}, {vp(0,vfPan),0}, {hThickness,10}, {hHarmLevel,-8} } },
+        { "Lead Doubles (wide)",      "two unison doubles, L and R",    { {hVoices,2}, {vp(0,vfPart),pUnison}, {vp(1,vfPart),pUnison}, {vp(0,vfPan),-70}, {vp(1,vfPan),70},
+                                                                          {vp(0,vfOffset),70}, {vp(1,vfOffset),85}, {vp(0,vfDepth),10}, {vp(1,vfDepth),10}, {hThickness,0}, {hVerb,10}, {hRolloff,10000} } },
+        { "Harmonies Only",           "lead muted, for printing a track", { {hVoices,3}, {hLeadLevel,-60}, {hHarmLevel,0} } },
+        { "Start Fresh",              "back to defaults",               { } },
+    };
+}
+
+class UIHarmony : public FxUIBase
+{
+public:
+    UIHarmony()
+        : FxUIBase(kHarmCount, &info, Color(255, 153, 204), Color(255, 226, 241), "SI", "HARMONY", kGlyphHarmony)
+    {
+        for (int v = 0; v < kVoices; ++v) {
+            const float x = kSX + v * (kStripW + kGap), cx = x + kStripW * 0.5f;
+            knob(vp(v, vfPart),   cx - 69, kStripY + 64, 17, "Part", kVoiceCol[v]);
+            knob(vp(v, vfType),   cx - 23, kStripY + 64, 17, "Voice", kVoiceCol[v]);
+            knob(vp(v, vfLevel),  cx + 23, kStripY + 64, 15, "Level", T.ink);
+            knob(vp(v, vfOffset), cx + 69, kStripY + 64, 15, "Offset", T.ink);
+        }
+        static const uint32_t g[9] = { hVoices, hSource, hKeyRoot, hKeyScale, hThickness, hRolloff, hVerb, hHarmLevel, hLeadLevel };
+        static const char* const gl[9] = { "Voices", "Chords from", "Key", "Scale", "Thickness", "Soften", "Blend verb", "Harmonies", "Lead" };
+        const float step = kSW / 9.f;
+        for (int i = 0; i < 9; ++i) {
+            Control& k = knob(g[i], kSX + step * (i + 0.5f), 716, i == 4 ? 26 : 22, gl[i], i == 4 || i == 0 ? T.accent : T.ink);
+            if (g[i] == hVoices) k.d.unit = "int";
+        }
+        presets(harmPresets(), 420, 300);
+        finish();
+        for (int k = 0; k < kHist; ++k) { hLead[k] = 0; for (int v = 0; v < kVoices; ++v) hVoice[v][k] = 0; }
+    }
+
+protected:
+    float lead = 0, voice[kVoices] = {};
+    int key = -1, root = -1, qual = 0, src = sKey;
+    float hLead[kHist] = {}, hVoice[kVoices][kHist] = {};
+    int hpos = 0;
+    float rollCentre = 57.f;
+    std::chrono::steady_clock::time_point leadSeen = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    int lastLeadNote = 0;
+    std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+
+    void onMeter(uint32_t p, float v) override {
+        if (p == oLead) { lead = v; if (v > 0) leadSeen = std::chrono::steady_clock::now(); }
+        else if (p >= oVoiceNote && p < oVoiceNote + kVoices) voice[p - oVoiceNote] = v;
+        else if (p == oKey) key = (int)std::lround(v);
+        else if (p == oChordRoot) root = (int)std::lround(v);
+        else if (p == oChordQual) qual = (int)std::lround(v);
+        else if (p == oSourceUsed) src = (int)std::lround(v);
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last >= std::chrono::milliseconds(25)) {
+            last = now;
+            hLead[hpos] = lead;
+            // each voice drawn at its note plus the lead's own bend, so it moves with the singer
+            const float bend = lead > 0 ? lead - std::round(lead) : 0.f;
+            for (int k = 0; k < kVoices; ++k) hVoice[k][hpos] = (lead > 0 && voice[k] > 0) ? voice[k] + bend : 0.f;
+            hpos = (hpos + 1) % kHist;
+            if (lead > 0) rollCentre += (lead - rollCentre) * 0.02f;
+        }
+    }
+
+    // ---- the stage: a floor in perspective. depth 0 = front row beside the lead, 100 = back wall
+    static constexpr float kFloorFront = kStageY + kStageH - 34, kFloorBack = kStageY + 52;
+    static float rowY(float depth) { return kFloorFront - (kFloorFront - kFloorBack) * depth * 0.01f; }
+    static float rowHalfW(float depth) { return (kSW * 0.5f - 70) * (1.f - 0.38f * depth * 0.01f); }
+    static float rowScale(float depth) { return 1.f - 0.42f * depth * 0.01f; }
+    static float stageCx() { return kSX + kSW * 0.5f; }
+    void singerPos(int v, float& x, float& y, float& sc) const {
+        const float d = vals[vp(v, vfDepth)];
+        x = stageCx() + rowHalfW(d) * vals[vp(v, vfPan)] * 0.01f; y = rowY(d); sc = rowScale(d);
+    }
+    int drag = -1, hover = -1;
+
+    // a singer: shoulders and head, a soft shadow on the floor, a glow in its colour
+    void figure(float x, float y, float sc, Color col, const char* tag, bool lead, bool hot) {
+        const float s = 34.f * sc * (lead ? 1.2f : 1.f);
+        beginPath(); ellipse(x, y + 2, s * 0.85f, s * 0.22f); fillColor(Color(0, 0, 0, 0.45f)); fill();
+        beginPath(); circle(x, y - s * 1.0f, s * 1.25f);
+        fillPaint(radialGradient(x, y - s * 1.0f, s * 0.2f, s * 1.25f, withAlpha(col, hot ? 0.38f : 0.22f), withAlpha(col, 0.f))); fill();
+        // body
+        beginPath();
+        moveTo(x - s * 0.62f, y); bezierTo(x - s * 0.66f, y - s * 0.75f, x - s * 0.40f, y - s * 1.02f, x, y - s * 1.04f);
+        bezierTo(x + s * 0.40f, y - s * 1.02f, x + s * 0.66f, y - s * 0.75f, x + s * 0.62f, y); closePath();
+        fillPaint(linearGradient(x, y - s, x, y, col, withAlpha(col, 0.72f))); fill();
+        // head
+        beginPath(); circle(x, y - s * 1.42f, s * 0.34f); fillColor(col); fill();
+        if (lead) {   // a microphone on a stand in front
+            beginPath(); moveTo(x + s * 0.30f, y + 2); lineTo(x + s * 0.30f, y - s * 1.20f);
+            strokeColor(Color(20, 20, 26, 0.9f)); strokeWidth(2.f); stroke();
+            beginPath(); roundedRect(x + s * 0.22f, y - s * 1.38f, s * 0.16f, s * 0.26f, s * 0.08f); fillColor(Color(40, 40, 48)); fill();
+        }
+        if (hot) { beginPath(); circle(x, y - s * 0.95f, s * 1.18f); strokeColor(withAlpha(col, 0.9f)); strokeWidth(1.5f); stroke(); }
+        Surface::text(*this, x, y - s * 0.55f, tag, lead ? 11 : 12, Color(16, 16, 24, 0.9f), true);
+    }
+
+    void drawStage() {
+        const float x0 = kSX, y0 = kStageY;
+        Surface::inset(*this, x0, y0, kSW, kStageH, 16, T.wellDeep);
+        // floor: a trapezoid with boards, lit from the front
+        const float cx = stageCx();
+        const float fw = rowHalfW(0) + 50, bw = rowHalfW(100) + 30;
+        beginPath(); moveTo(cx - fw, kFloorFront + 22); lineTo(cx + fw, kFloorFront + 22); lineTo(cx + bw, kFloorBack - 18); lineTo(cx - bw, kFloorBack - 18); closePath();
+        fillPaint(linearGradient(0, kFloorBack - 18, 0, kFloorFront + 22, Color(44, 36, 58), Color(70, 54, 84))); fill();
+        for (int k = 1; k < 9; ++k) {   // boards
+            const float u = k / 9.f;
+            beginPath(); moveTo(cx - fw + 2 * fw * u, kFloorFront + 22); lineTo(cx - bw + 2 * bw * u, kFloorBack - 18);
+            strokeColor(Color(0, 0, 0, 0.16f)); strokeWidth(1.f); stroke();
+        }
+        // a spotlight on the lead
+        beginPath(); ellipse(cx, kFloorFront + 2, 120, 28);
+        fillPaint(radialGradient(cx, kFloorFront + 2, 10, 120, withAlpha(T.white, 0.16f), withAlpha(T.white, 0.f))); fill();
+        Surface::text(*this, x0 + 18, y0 + 18, "Stage", 12, T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, x0 + kSW - 18, y0 + 18, "Drag the singers: left and right to place them, back to put them further away", 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Surface::text(*this, x0 + 30, kFloorFront + 4, "L", 13, T.inkSoft, true);
+        Surface::text(*this, x0 + kSW - 30, kFloorFront + 4, "R", 13, T.inkSoft, true);
+        // singers, back to front so nearer ones overlap farther ones
+        const int nv = (int)std::lround(vals[hVoices]);
+        int order[kVoices + 1]; int n = 0;
+        for (int v = 0; v < nv; ++v) order[n++] = v;
+        order[n++] = -1;   // the lead, at depth 0
+        std::sort(order, order + n, [&](int a, int b) {
+            const float da = a < 0 ? -1.f : vals[vp(a, vfDepth)], db = b < 0 ? -1.f : vals[vp(b, vfDepth)];
+            return da > db;
+        });
+        char tag[4];
+        for (int i = 0; i < n; ++i) {
+            const int v = order[i];
+            if (v < 0) { figure(cx, kFloorFront + 6, 1.f, T.white, "LEAD", true, false); continue; }
+            float x, y, sc; singerPos(v, x, y, sc);
+            std::snprintf(tag, sizeof tag, "%d", v + 1);
+            figure(x, y, sc, kVoiceCol[v], tag, false, v == drag || v == hover);
+            if (v == drag) {
+                char b[40]; const float pan = vals[vp(v, vfPan)];
+                if (std::fabs(pan) < 2.f) std::snprintf(b, sizeof b, "Centre, %.0f%% back", vals[vp(v, vfDepth)]);
+                else std::snprintf(b, sizeof b, "%s %.0f, %.0f%% back", pan < 0 ? "L" : "R", std::fabs(pan), vals[vp(v, vfDepth)]);
+                Surface::text(*this, x, y + 14, b, 11, kVoiceCol[v], true);
+            }
+        }
+    }
+
+    int hitSinger(double mx, double my) const {
+        const int nv = (int)std::lround(vals[hVoices]);
+        int best = -1; float bd = 1e9f;
+        for (int v = 0; v < nv; ++v) {
+            float x, y, sc; singerPos(v, x, y, sc);
+            const float s = 34.f * sc, cy = y - s * 0.95f;
+            const float d = (float)((mx - x) * (mx - x) + (my - cy) * (my - cy));
+            if (d < (s * 1.25f) * (s * 1.25f) && d < bd) { bd = d; best = v; }
+        }
+        return best;
+    }
+    void moveSinger(int v, double mx, double my) {
+        const float fy = (float)my;
+        float depth = (kFloorFront - fy) / (kFloorFront - kFloorBack) * 100.f;
+        depth = std::fmax(0.f, std::fmin(100.f, depth));
+        float pan = ((float)mx - stageCx()) / rowHalfW(depth) * 100.f;
+        pan = std::fmax(-100.f, std::fmin(100.f, pan));
+        setValue(vp(v, vfPan), pan, false);
+        setValue(vp(v, vfDepth), depth, false);
+    }
+    bool bodyPress(double x, double y, uint32_t) override {
+        const int v = hitSinger(x, y);
+        if (v < 0) return false;
+        drag = v; dragDy = 0;
+        float sx, sy, sc; singerPos(v, sx, sy, sc); dragDy = (float)(sy - y); dragDx = (float)(sx - x);
+        editParameter(vp(v, vfPan), true); editParameter(vp(v, vfDepth), true);
+        return true;
+    }
+    bool bodyMotion(double x, double y) override {
+        if (drag >= 0) { moveSinger(drag, x + dragDx, y + dragDy); return true; }
+        const int h = (y > kStageY && y < kStageY + kStageH) ? hitSinger(x, y) : -1;
+        if (h != hover) { hover = h; return true; }
+        return false;
+    }
+    bool bodyRelease() override {
+        if (drag < 0) return false;
+        editParameter(vp(drag, vfPan), false); editParameter(vp(drag, vfDepth), false);
+        drag = -1; return true;
+    }
+    float dragDx = 0, dragDy = 0;
+
+    static std::string noteName(int m) {
+        char b[8]; std::snprintf(b, sizeof b, "%s%d", kKeyNames[pcOf(m)], m / 12 - 1); return b;
+    }
+
+    void drawBody() override
+    {
+        Surface::screen(*this, kSX, kSY, kSW, kSH);
+        // ---- what the harmony is built on
+        const float lx = kSX + 26;
+        char b[48];
+        Surface::text(*this, lx, kSY + 30, "Key", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        const int k = key >= 0 ? key : (int)std::lround(vals[hKeyRoot]) + 12 * (int)std::lround(vals[hKeyScale]);
+        std::snprintf(b, sizeof b, "%s %s", kKeyNames[k % 12], k >= 12 ? "minor" : "major");
+        Surface::text(*this, lx, kSY + 56, b, 24, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, lx, kSY + 92, "Chord", 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (root >= 0) std::snprintf(b, sizeof b, "%s%s", kKeyNames[root], kQualNames[qual < 0 || qual > 4 ? 0 : qual]);
+        else std::snprintf(b, sizeof b, "from the key");
+        Surface::text(*this, lx, kSY + 120, b, root >= 0 ? 30 : 18, root >= 0 ? T.accent : T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        static const char* const using_[] = { "", "Following the MIDI track", "Following the music track", "Using the key only" };
+        const char* how = using_[src < 1 || src > 3 ? 3 : src];
+        Surface::text(*this, lx, kSY + 156, how, 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (src == sKey && (int)std::lround(vals[hSource]) == sAuto)
+            Surface::text(*this, lx, kSY + 174, "Send a music track to the sidechain", 10, withAlpha(T.inkSoft, 0.8f), false, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // ---- pitch roll
+        const float gx = kSX + 270, gy = kSY + 22, gw = kSW - 300, gh = kSH - 44;
+        const float span = 30.f, lo = rollCentre - span * 0.55f;
+        auto py = [&](float m) { return gy + gh * (1.f - (m - lo) / span); };
+        save(); intersectScissor(gx - 40, gy - 2, gw + 44, gh + 4);
+        for (int m = (int)std::ceil(lo); m <= (int)(lo + span); ++m) {
+            const bool c = pcOf(m) == 0;
+            const int km = scaleMask(k % 12, k >= 12);
+            if (!c && !(km >> pcOf(m) & 1)) continue;
+            beginPath(); moveTo(gx, py((float)m)); lineTo(gx + gw, py((float)m));
+            strokeColor(Color(255, 255, 255, c ? 0.12f : 0.04f)); strokeWidth(1.f); stroke();
+            if (c) Surface::text(*this, gx - 8, py((float)m), noteName(m).c_str(), 10, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
+        auto trace = [&](const float* h, Color col, float wdt) {
+            bool pen = false;
+            beginPath();
+            for (int i = 0; i < kHist; ++i) {
+                const float m = h[(hpos + i) % kHist];
+                const float x = gx + gw * i / (kHist - 1.f);
+                if (m <= 0) { pen = false; continue; }
+                if (!pen) { moveTo(x, py(m)); pen = true; } else lineTo(x, py(m));
+            }
+            strokeColor(withAlpha(col, 0.30f)); strokeWidth(wdt * 3.f); lineJoin(ROUND); lineCap(ROUND); stroke();
+            strokeColor(col); strokeWidth(wdt); stroke();
+        };
+        const int nv = (int)std::lround(vals[hVoices]);
+        for (int v = nv - 1; v >= 0; --v) trace(hVoice[v], kVoiceCol[v], 2.f);
+        trace(hLead, T.white, 2.6f);
+        restore();
+        if (lead > 0) lastLeadNote = (int)std::lround(lead);
+        if (std::chrono::steady_clock::now() - leadSeen < std::chrono::seconds(2) && lastLeadNote > 0) {
+            std::snprintf(b, sizeof b, "Lead %s", noteName(lastLeadNote).c_str());
+            Surface::text(*this, gx + gw - 4, kSY + 14, b, 11, T.ink, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        } else Surface::text(*this, gx + gw - 4, kSY + 14, "Waiting for the lead vocal", 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Surface::glass(*this, kSX, kSY, kSW, kSH);
+
+        drawStage();
+
+        // ---- voice strips
+        for (int v = 0; v < kVoices; ++v) {
+            const float x = kSX + v * (kStripW + kGap);
+            Surface::inset(*this, x, kStripY, kStripW, kStripH, 14, T.well);
+            beginPath(); circle(x + 20, kStripY + 20, 5); fillColor(kVoiceCol[v]); fill();
+            std::snprintf(b, sizeof b, "Voice %d", v + 1);
+            Surface::text(*this, x + 32, kStripY + 20, b, 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+            if (v < nv && voice[v] > 0 && lead > 0)
+                Surface::text(*this, x + kStripW - 14, kStripY + 20, noteName((int)voice[v]).c_str(), 12, kVoiceCol[v], true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
+    }
+
+    void drawOverlay() override
+    {
+        const int nv = (int)std::lround(vals[hVoices]);
+        for (int v = nv; v < kVoices; ++v) {
+            const float x = kSX + v * (kStripW + kGap);
+            beginPath(); roundedRect(x, kStripY, kStripW, kStripH, 14); fillColor(Color(12, 14, 20, 0.55f)); fill();
+            Surface::text(*this, x + kStripW - 14, kStripY + 20, "off", 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
+    }
+};
+
+UI* createUI() { return new UIHarmony(); }
+
+END_NAMESPACE_DISTRHO

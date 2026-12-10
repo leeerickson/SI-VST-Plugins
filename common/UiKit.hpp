@@ -142,6 +142,7 @@ inline std::string formatValue(const Desc& d, float v) {
     else if (u == "deg") std::snprintf(buf, sizeof buf, "%.0f\xC2\xB0", v);
     else if (u == "x")   std::snprintf(buf, sizeof buf, "%.2f", v);
     else if (u == "int") std::snprintf(buf, sizeof buf, "%.0f", v);
+    else if (u == "pan") { if (std::fabs(v) < 2.f) std::snprintf(buf, sizeof buf, "Centre"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "L" : "R", std::fabs(v)); }
     else if (u == "s")   std::snprintf(buf, sizeof buf, "%.0f s", v);
     else if (u == "sec") std::snprintf(buf, sizeof buf, v < 10.f ? "%.1f s" : "%.0f s", v);
     else if (u == "tilt"){ if (std::fabs(v) < 0.5f) std::snprintf(buf, sizeof buf, "Neutral"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "Darker" : "Brighter", std::fabs(v)); }
@@ -820,7 +821,7 @@ private:
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
              kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
-             kGlyphLeveler, kGlyphLimiter };
+             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -951,6 +952,20 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             if (k == 0) g.moveTo(x, y); else g.lineTo(x, y);
         }
         g.strokeWidth(s * 0.08f); g.stroke();
+        break; }
+    case kGlyphHarmony: { // a chord: three note heads stacked in thirds on one stem, the lead brightest
+        static const float off[3] = { 0.32f, 0.07f, -0.18f };
+        const float sx = cx + s * 0.10f, hx = sx - s * 0.11f;
+        for (int i = 0; i < 3; ++i) {
+            g.save(); g.translate(hx, cy + off[i] * s); g.rotate(-0.40f);
+            g.beginPath(); g.ellipse(0, 0, s * 0.125f, s * 0.088f);
+            g.fillColor(withAlpha(c, i == 0 ? 1.f : 0.66f)); g.fill(); g.restore();
+        }
+        g.beginPath(); g.moveTo(sx, cy + s * 0.29f); g.lineTo(sx, cy - s * 0.46f);
+        g.strokeColor(c); g.strokeWidth(s * 0.065f); g.stroke();
+        g.beginPath(); g.moveTo(sx, cy - s * 0.46f); g.bezierTo(sx + s * 0.14f, cy - s * 0.38f, sx + s * 0.24f, cy - s * 0.30f, sx + s * 0.18f, cy - s * 0.12f);
+        g.strokeWidth(s * 0.06f); g.stroke();
+        g.fillColor(c);
         break; }
     case kGlyphUpmix: {   // a play button in the middle, five speakers around it
         const float t = s * 0.22f;

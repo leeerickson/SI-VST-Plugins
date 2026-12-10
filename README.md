@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Fifteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Sixteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -22,7 +22,7 @@ Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy file
 - **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
 - **Click-free bypass:** the host's bypass button fades over 20 ms and stays in time with the plugin's latency, so bypassing never causes a comb-filter blip.
 - **Mono tracks:** the stereo plugins load on mono tracks as well as stereo (VST3).
-- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, and SI Flanger in Through-zero mode), so tracks stay lined up.
+- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, SI Harmony, and SI Flanger in Through-zero mode), so tracks stay lined up.
 
 ## Audio Fixer
 
@@ -232,6 +232,34 @@ A transparent brickwall limiter for the very end of the chain. **Nothing passes 
 
 Tested against an independent 16× oversampled meter: driven up to 16 dB into the ceiling, the true peak stays at least 0.05 dB under it. That includes a test tone whose real peak is 3 dB above its samples.
 
+## SI Harmony
+
+![SI Harmony](docs/screenshots/si-harmony.png)
+
+Backing-vocal harmonies made from your lead vocal: up to **five voices**, each one in the same key and on the chords of the song, sung in a range a real backing singer would use.
+
+**Where the chords come from (Chords from):**
+- **MIDI track:** send a MIDI track with the chords to the plugin. Held notes are the chord; the lowest is the root.
+- **Music track:** route the song's music (a WAV or stem) to the plugin's **sidechain** input. It hears the chords (major, minor, 7th, minor 7th, diminished) and the key as the song plays.
+- **Key only:** set **Key** and **Scale**, and the harmonies stay in the key (diatonic thirds).
+- **Auto** (default) uses MIDI while it plays, then the music track, then the key.
+
+In Adobe Audition (no MIDI tracks), use the music track: add SI Harmony to the vocal track, then send the music track to the plugin's sidechain. In OBS, the key only mode works without any routing.
+
+**The stage:** the lead singer stands front and centre, and each harmony voice is a singer in its own colour. Drag a singer left or right to place it in the stereo field, or toward the back to put it further away: a singer at the back is about 5 dB quieter in the dry sound, with more of it in the room (the Blend verb). Put the choir in the back rows and keep a close harmony at the front.
+
+**Each voice:**
+- **Part:** Auto, Above, Above 2, Below, Below 2, Octave down or Unison (a double). Auto gives voice 1 the part above, voice 2 the part below, voice 3 the next one up, and so on.
+- **Voice:** Auto keeps your own voice; Soprano, Alto, Tenor, Baritone or Bass change the voice's size (formants) and keep the part in that voice's range.
+- **Level** sets its volume.
+- **Offset** makes it human: the voice comes in a few milliseconds late, and its pitch drifts a few cents, a little differently for each voice.
+
+**The whole stack:** **Thickness** adds unison copies of every voice, from a small group to a huge choir. **Soften** rolls off the high end of the harmonies so they sit behind the lead. **Blend verb** puts the harmonies (not the lead) in a Mid Verb space. **Harmonies** and **Lead** set the mix; turn the lead down to print a harmony-only track.
+
+How it works: it tracks the lead's pitch, and a harmony note is chosen from the chord (or, on passing notes, a diatonic step in the key). No two voices land on the same note, and none sits a step away from the lead. Each voice is resynthesised one vocal cycle at a time (PSOLA), so it keeps the lead's timing, vibrato, slides and vowels. Consonants pass through softer. The plugin looks 0.3 s ahead so it knows each chord before the harmony needs it. That latency is reported to your host, so everything stays lined up. It uses about 3% of one CPU core.
+
+It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
+
 ## Building
 
 ```bash
@@ -242,6 +270,6 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
 
 Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer and a zip. That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).
