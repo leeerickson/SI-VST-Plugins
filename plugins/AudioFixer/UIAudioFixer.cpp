@@ -32,6 +32,9 @@ static std::vector<Preset> fixerPresets() {
         { "Bright and Airy",     "sparkle on top",          { {pAirAmount,45}, {pTone,25}, {pWidthAll,120} } },
         { "Broadcast -23",       "EBU R128 TV level",       { {pGlue,55}, {pLevel,70}, {pLevelTarget,3}, {pCeiling,-1} } },
         { "Lo-fi Warm",          "dark, narrow, squeezed",  { {pTone,-40}, {pWidthAll,60}, {pGlue,65} } },
+        // AI-generated songs (Suno, Higgsfield) tend to have a harsh, fizzy top: darken a touch, smooth the
+        // S sounds, light glue, -14 LUFS (after the bitwize-music mastering defaults, CC0)
+        { "AI Song Polish",      "Suno-style track, -14 LUFS", { {pGlue,50}, {pTone,-8}, {pSmooth,35}, {pWidthAll,105}, {pLevel,55}, {pLevelTarget,0}, {pCeiling,-1} } },
         { "Start Fresh",         "back to defaults",        { } },
     };
 }

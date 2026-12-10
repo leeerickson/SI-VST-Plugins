@@ -161,6 +161,14 @@ int main() {
         // an example: lead E3 (52) over C -> above = G3 (55), below = C3 (48)
         const int64_t at = (int64_t)(0.35 * FS);
         check(e.targetAt(0, at) == 55 && e.targetAt(1, at) == 48, "Lead E over C: G above, C below (MIDI notes)", e.targetAt(0, at) * 100 + e.targetAt(1, at));
+        // voice 5 (Auto) is the bass on the chord's root
+        int rootOk = 0;
+        for (int k = 0; k < 16; ++k) {
+            const int64_t at = (int64_t)((0.05 + k * 0.6 + 0.3) * FS);
+            const int chord = (int)((0.05 + k * 0.6 + 0.3) / each);
+            if (pcOf(e.targetAt(4, at)) == prog[chord].first % 12 && e.targetAt(4, at) <= mel[k] - 8) ++rootOk;
+        }
+        check(rootOk == 16, "Root part: the bass sings the chord's root, under the lead (notes right)", rootOk);
         // a voice type pins its range: soprano part stays 60-81
         HarmonyEngine s; s.setSampleRate(FS); s.setParam(hVoices, 1.f); s.setParam(vp(0, vfType), (float)tSoprano);
         Buf a, b; run(s, lead, nullptr, a, b, &midi);
@@ -193,6 +201,38 @@ int main() {
         double lo = 1e9, hi = 0;
         for (int q = 0; q < 8; ++q) { const double g = estimateHz(&ol[i + lat + q * 600], 1200, 60, 1200); if (g > 0) { lo = std::min(lo, g); hi = std::max(hi, g); } }
         check(cents(hi, lo) > 25, "Harmony keeps the lead's vibrato (pitch swing, cents)", cents(hi, lo));
+    }
+    {   // Vibrato 0%: the harmony holds a steady note under the same vibrato
+        HarmonyEngine e; e.setSampleRate(FS);
+        e.setParam(hVoices, 1.f); e.setParam(hLeadLevel, -60.f); e.setParam(hVerb, 0.f); e.setParam(hThickness, 0.f);
+        e.setParam(vp(0, vfOffset), 0.f); e.setParam(vp(0, vfPan), 0.f); e.setParam(hRolloff, 16000.f); e.setParam(hVibrato, 0.f);
+        Buf ol, orr; run(e, lead, nullptr, ol, orr, &midi);
+        const int lat = (int)e.latency() + (int)(0.001 * FS);
+        const size_t i = (size_t)((0.05 + 2 * 0.6 + 0.30) * FS);
+        double lo = 1e9, hi = 0;
+        for (int q = 0; q < 8; ++q) { const double g = estimateHz(&ol[i + lat + q * 600], 1200, 60, 1200); if (g > 0) { lo = std::min(lo, g); hi = std::max(hi, g); } }
+        check(cents(hi, lo) < 15, "Vibrato 0%: harmony holds steady under the lead's vibrato (swing, cents)", cents(hi, lo));
+        // and it is still the right note
+        const int tg = e.targetAt(0, (int64_t)i);
+        const double expect = midiToHz(tg);
+        double s = 0; int n = 0; for (int q = 0; q < 8; ++q) { const double g = estimateHz(&ol[i + lat + q * 600], 1200, 60, 1200); if (g > 0) { s += cents(g, expect); ++n; } }
+        check(n > 4 && std::fabs(s / n) < 12, "...on the right note (average error, cents)", n ? s / n : 999);
+    }
+    {   // Ring tuning: a major third above the root sits ~14 cents under the piano's
+        HarmonyEngine e; e.setSampleRate(FS); e.setParam(hVoices, 3.f); e.setParam(hTuning, 1.f);
+        Buf ol, orr; run(e, lead, nullptr, ol, orr, &midi);
+        // lead E3 (the third of C) at 0.35 s: above = G3 (a fifth over C, +2), below = C3 (root, 0), lead's own third is -13.7
+        const int64_t at = (int64_t)(0.35 * FS);
+        const double up = (e.intervalAt(0, at) - 3.0) * 100, dn = (e.intervalAt(1, at) + 4.0) * 100;
+        check(std::fabs(up - (2.0 + 13.7)) < 0.5, "Ring tuning: G over the lead's E in C is tuned pure (cents from piano)", up);
+        check(std::fabs(dn - 13.7) < 0.5, "Ring tuning: the root under the lead's third is tuned pure (cents)", dn);
+        // lead G3 (fifth of C) at 1.85 s: above C4 (root), below E3 (third)
+        const int64_t at2 = (int64_t)((0.05 + 3 * 0.6 + 0.3) * FS);
+        const double third = (e.intervalAt(1, at2) + 3.0) * 100;
+        check(std::fabs(third - (-13.7 - 2.0)) < 0.5, "Ring tuning: the third under a fifth is a pure third (cents)", third);
+        HarmonyEngine q; q.setSampleRate(FS); q.setParam(hVoices, 3.f);
+        Buf a, b; run(q, lead, nullptr, a, b, &midi);
+        check(std::fabs(q.intervalAt(0, at) - 3.0) < 1e-4, "Equal tuning: plain piano intervals", (q.intervalAt(0, at) - 3.0) * 100);
     }
 
     // ================================================================ voice character: formants

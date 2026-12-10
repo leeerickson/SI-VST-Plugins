@@ -47,6 +47,10 @@ static std::vector<Preset> voicePresets() {
         { "Gentle Polish",      "just a touch",             { {vClean,25}, {vDeess,30}, {vCompress,30}, {vWarmth,15}, {vPresence,1}, {vAir,1} } },
         { "Singer: Pop Lead",   "bright, wide, roomy",      { {vClean,20}, {vDeess,55}, {vCompress,65}, {vWarmth,25}, {vPresence,2}, {vAir,3}, {vWidth,25}, {vDepth,15}, {vReverb,30}, {vRevLength,1.8f}, {vRevPreDelay,40} } },
         { "Singer: Ballad",     "soft, spacious hall",      { {vClean,15}, {vDeess,45}, {vCompress,50}, {vWarmth,20}, {vAir,2.5f}, {vWidth,30}, {vDepth,30}, {vReverb,55}, {vRevLength,3.2f}, {vRevPreDelay,60} } },
+        // AI-generated vocals (Suno, Higgsfield, ElevenLabs): after the bitwize-music stem polish settings (CC0):
+        // a little presence, the harsh 7 kHz shimmer tamed, gentle 2.5:1 compression, air added only if dull
+        { "AI Vocal (Suno etc.)", "tame shimmer, add life",   { {vClean,20}, {vDeess,45}, {vCompress,30}, {vCompAttack,10}, {vWarmth,10}, {vPresence,2}, {vAir,-1}, {vAutoAir,60} } },
+        { "AI Backing Vocals",  "softer, wider, behind",    { {vClean,20}, {vDeess,50}, {vCompress,40}, {vCompAttack,8}, {vPresence,1}, {vAir,-1.5f}, {vAutoAir,50}, {vWidth,30}, {vDepth,20}, {vReverb,20} } },
         { "Far Away (effect)",  "voice in another room",    { {vClean,30}, {vBody,-3}, {vAir,-3}, {vDepth,85}, {vReverb,40}, {vRevLength,1.2f} } },
         { "Start Fresh",        "everything off",           { } },
     };
@@ -86,6 +90,7 @@ public:
         // detailed controls inside the tiles
         const float d1 = kTY + 230, d2 = kTY + 306;
         surf.add(kKnob, vLowCut,      tileCX(sClean), d1, 14, 0, "Low Cut",   vDesc(vLowCut),      T.ink, 2);
+        surf.add(kKnob, vAutoAir,     tileCX(sWarm),  d1, 14, 0, "Auto Air",  vDesc(vAutoAir),     T.ink, 2);
         surf.add(kKnob, vDeessFreq,   tileCX(sDeess), d1, 14, 0, "S Sounds",  vDesc(vDeessFreq),   T.ink, 2);
         surf.add(kKnob, vCompAttack,  tileCX(sComp),  d1, 14, 0, "Attack",    vDesc(vCompAttack),  T.ink, 2);
         surf.add(kKnob, vCompRelease, tileCX(sComp),  d2, 14, 0, "Release",   vDesc(vCompRelease), T.ink, 2);

@@ -37,13 +37,14 @@ static constexpr int kPerVoice = 6;
 enum HarmParam : uint32_t {
     hVoices = 0, hSource, hKeyRoot, hKeyScale, hThickness, hRolloff, hVerb, hHarmLevel, hLeadLevel,
     hVoiceBase,                                             // per voice: part, type, pan, level, offset, depth
-    oKey = hVoiceBase + kVoices * kPerVoice, oChordRoot, oChordQual, oSourceUsed, oLead,
+    hTuning = hVoiceBase + kVoices * kPerVoice, hVibrato,   // added in 1.6, after the voices so 1.5 sessions still load
+    oKey, oChordRoot, oChordQual, oSourceUsed, oLead,
     oVoiceNote, kHarmCount = oVoiceNote + kVoices
 };
 enum VoiceField { vfPart = 0, vfType, vfPan, vfLevel, vfOffset, vfDepth };
 inline uint32_t vp(int v, int f) { return hVoiceBase + v * kPerVoice + f; }
 
-enum Part { pAuto = 0, pAbove, pAbove2, pBelow, pBelow2, pOctaveDown, pUnison };
+enum Part { pAuto = 0, pAbove, pAbove2, pBelow, pBelow2, pOctaveDown, pUnison, pRoot };
 enum VType { tAuto = 0, tSoprano, tAlto, tTenor, tBaritone, tBass };
 enum Source { sAuto = 0, sMidi, sAudio, sKey };
 enum Quality { qMaj = 0, qMin, qDom7, qMin7, qDim, kQualities };
@@ -51,7 +52,8 @@ enum Quality { qMaj = 0, qMin, qDom7, qMin7, qDim, kQualities };
 static const char* const kSourceNames[] = { "Auto", "MIDI track", "Music track", "Key only" };
 static const char* const kKeyNames[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
 static const char* const kScaleNames[] = { "Major", "Minor" };
-static const char* const kPartNames[] = { "Auto", "Above", "Above 2", "Below", "Below 2", "Octave down", "Unison" };
+static const char* const kPartNames[] = { "Auto", "Above", "Above 2", "Below", "Below 2", "Octave down", "Unison", "Root (bass)" };
+static const char* const kTuningNames[] = { "Equal", "Ring (just)" };
 static const char* const kTypeNames[] = { "Auto", "Soprano", "Alto", "Tenor", "Baritone", "Bass" };
 static const char* const kQualNames[] = { "", "m", "7", "m7", "dim" };
 
@@ -78,7 +80,7 @@ inline const FxParam& info(uint32_t i) {
                 std::snprintf(names[v][f], 24, "Voice %d %s", v + 1, fn[f]);
                 std::snprintf(syms[v][f], 16, "v%d_%s", v + 1, fs[f]);
             }
-            P[vp(v, vfPart)]   = { names[v][0], syms[v][0], "",   0.f,   6.f,   0.f, fxInt, kPartNames, 7 };
+            P[vp(v, vfPart)]   = { names[v][0], syms[v][0], "",   0.f,   7.f,   0.f, fxInt, kPartNames, 8 };
             P[vp(v, vfType)]   = { names[v][1], syms[v][1], "",   0.f,   5.f,   0.f, fxInt, kTypeNames, 6 };
             P[vp(v, vfPan)]    = { names[v][2], syms[v][2], "",  -100.f, 100.f, pans[v], 0, nullptr, 0 };
             P[vp(v, vfLevel)]  = { names[v][3], syms[v][3], "dB", -40.f,  6.f,  v < 2 ? 0.f : -2.f, 0, nullptr, 0 };
@@ -86,6 +88,8 @@ inline const FxParam& info(uint32_t i) {
             static const float depths[kVoices] = { 25.f, 25.f, 55.f, 55.f, 80.f };
             P[vp(v, vfDepth)]  = { names[v][5], syms[v][5], "%",   0.f, 100.f, depths[v], 0, nullptr, 0 };
         }
+        P[hTuning]     = { "Tuning",       "tuning",    "",   0.f,  1.f,  0.f, fxInt, kTuningNames, 2 };
+        P[hVibrato]    = { "Vibrato",      "vibrato",   "%",  0.f, 100.f, 100.f, 0, nullptr, 0 };
         P[oKey]        = { "Detected Key", "out_key",   "",  -1.f, 23.f, -1.f, fxOut, nullptr, 0 };
         P[oChordRoot]  = { "Chord Root",   "out_root",  "",  -1.f, 11.f, -1.f, fxOut, nullptr, 0 };
         P[oChordQual]  = { "Chord Type",   "out_qual",  "",   0.f,  4.f,  0.f, fxOut, nullptr, 0 };
@@ -301,7 +305,7 @@ public:
         dec.assign(4096 * 4, 0.f); decN = (int)dec.size();
         hopN = 1; while (hopN < (int)(fs * 45.0 / H)) hopN <<= 1;   // 45 s of note history (for the screen and tests; small)
         f0h.assign(hopN, 0.f); noteh.assign(hopN, 0); chordh.assign(hopN, 0); rooth.assign(hopN, -1); keyh.assign(hopN, -1);
-        for (int v = 0; v < kVoices; ++v) { ivh[v].assign(hopN, 0.f); tgth[v].assign(hopN, 0); acc[v].assign(ringN, 0.f); dl[v].assign((size_t)(fs * 0.12) + 4, 0.f); }
+        for (int v = 0; v < kVoices; ++v) { absh[v].assign(hopN, 0.f); ivh[v].assign(hopN, 0.f); tgth[v].assign(hopN, 0); acc[v].assign(ringN, 0.f); dl[v].assign((size_t)(fs * 0.12) + 4, 0.f); }
         markN = 4096; marks.assign(markN, Mark());
         lpA.lowpass(fs, 1000.0, 0.7071); lpB = lpA; decLp.lowpass(fs, fs * 0.42 / D, 0.7071);
         chords.setSampleRate(fs);
@@ -314,7 +318,7 @@ public:
         std::fill(f0h.begin(), f0h.end(), 0.f); std::fill(noteh.begin(), noteh.end(), 0);
         std::fill(chordh.begin(), chordh.end(), 0); std::fill(rooth.begin(), rooth.end(), -1); std::fill(keyh.begin(), keyh.end(), -1);
         for (int v = 0; v < kVoices; ++v) {
-            std::fill(ivh[v].begin(), ivh[v].end(), 0.f); std::fill(tgth[v].begin(), tgth[v].end(), 0);
+            std::fill(ivh[v].begin(), ivh[v].end(), 0.f); std::fill(absh[v].begin(), absh[v].end(), 0.f); absNow[v] = 0; std::fill(tgth[v].begin(), tgth[v].end(), 0);
             std::fill(acc[v].begin(), acc[v].end(), 0.f); std::fill(dl[v].begin(), dl[v].end(), 0.f);
             sNext[v] = 0; markIdx[v] = 0; ivNow[v] = 0; prevTarget[v] = 0; dpos[v] = 0;
             for (int k = 0; k < 4; ++k) { wander[v][k] = 0; wanderT[v][k] = 0; tapInit[v][k] = false; phase[v][k] = 0.7f * k; }
@@ -324,7 +328,7 @@ public:
         for (auto* b : { &hpL, &hpR, &rlL1, &rlR1, &rlL2, &rlR2, &srL, &srR }) b->reset();
         midiMask = 0; midiLowest = 128; midiChordMask = 0; midiRoot = -1; lastMidiT = -(int64_t)1e12; midiHead = 0;
         for (bool& m : midiHeld) m = false;
-        curNote = 0; noteCand = 0; noteCandN = 0; logF0avg = std::log(130.0); nAvg = 0;
+        curNote = 0; noteCand = 0; noteCandN = 0; leadCentre = 0; logF0avg = std::log(130.0); nAvg = 0;
         curKey = -1; curRoot = -1; curQual = 0; srcUsed = sKey; leadOut = 0;
         for (float& o : voiceOut) o = 0;
         rng = 0x1234567u;
@@ -416,6 +420,7 @@ public:
 
     // for tests: the harmony note a voice is given at a time (MIDI number, 0 = none)
     int targetAt(int v, int64_t time) const { return tgth[v][(time / H) & (hopN - 1)]; }
+    float intervalAt(int v, int64_t time) const { return ivh[v][(time / H) & (hopN - 1)]; }
     float leadHzAt(int64_t time) const { return f0h[(time / H) & (hopN - 1)]; }
     int rootAt(int64_t time) const { return rooth[(time / H) & (hopN - 1)]; }
     int keyAt(int64_t time) const { return keyh[(time / H) & (hopN - 1)]; }
@@ -435,7 +440,8 @@ private:
     int hopN = 1024;
     std::vector<float> f0h;        // lead pitch (Hz, 0 = unvoiced) at hop centre
     std::vector<int> noteh, chordh, rooth, keyh;
-    std::vector<float> ivh[kVoices];   // interval (semitones) each voice sings at
+    std::vector<float> ivh[kVoices];   // interval (semitones) each voice sings at, following the lead
+    std::vector<float> absh[kVoices];  // the same note as a steady pitch (MIDI, vibrato taken out)
     std::vector<int> tgth[kVoices];    // its note (MIDI)
     int64_t hopsDone = 0, arrHop = 0;
 
@@ -446,7 +452,8 @@ private:
     // voices
     std::vector<float> acc[kVoices];
     int64_t sNext[kVoices] = {}; int64_t markIdx[kVoices] = {};
-    float ivNow[kVoices] = {}; int prevTarget[kVoices] = {};
+    float ivNow[kVoices] = {}, absNow[kVoices] = {}; int prevTarget[kVoices] = {};
+    double leadCentre = 0;   // the lead's pitch with vibrato smoothed out (keeps its intonation and slides)
     std::vector<float> dl[kVoices]; int dpos[kVoices] = {};
     float wander[kVoices][4] = {}, wanderT[kVoices][4] = {};
     uint32_t rng = 1;
@@ -631,27 +638,54 @@ private:
                 } else noteCandN = 0;
             }
             noteh[hi] = f0 > 0 ? curNote : 0;
+            // the lead's centre pitch: a ~0.3 s average that removes vibrato but keeps intonation
+            if (f0 > 0) {
+                const double m = hzToMidi(f0);
+                if (std::fabs(leadCentre - curNote) > 0.8 || leadCentre == 0) leadCentre = m;   // new note: start there
+                else leadCentre += (m - leadCentre) * std::min(1.0, H / (0.3 * fs_));
+            }
+            // Ring tuning: harmony notes tuned pure against the chord's root (or the key's tonic)
+            const bool ring = params[hTuning] > 0.5f;
+            const int tuneRoot = root >= 0 ? root : (key >= 0 ? key % 12 : -1);
+            const bool dom7 = root >= 0 && cmask == chordMask(root, qDom7);
             int used[kVoices]; int nu = 0;
             for (int v = 0; v < kVoices; ++v) {
-                if (v >= nv || curNote == 0) { ivh[v][hi] = ivh[v][(h - 1) & (hopN - 1)]; tgth[v][hi] = f0 > 0 ? tgth[v][(h - 1) & (hopN - 1)] : 0; continue; }
-                int tg = chooseNote(v, curNote, cmask, key, used, nu);
+                const int hp = (int)((h - 1) & (hopN - 1));
+                if (v >= nv || curNote == 0) { ivh[v][hi] = ivh[v][hp]; absh[v][hi] = absh[v][hp]; tgth[v][hi] = f0 > 0 ? tgth[v][hp] : 0; continue; }
+                int tg = chooseNote(v, curNote, cmask, key, root, used, nu);
                 used[nu++] = tg;
                 prevTarget[v] = tg;
-                ivh[v][hi] = (float)(tg - curNote);
+                float just = 0.f;
+                if (ring && tuneRoot >= 0) just = (justCents(pcOf(tg - tuneRoot), dom7) - justCents(pcOf(curNote - tuneRoot), dom7)) * 0.01f;
+                ivh[v][hi] = (float)(tg - curNote) + just;
+                absh[v][hi] = (float)(leadCentre + (tg - curNote)) + just;
                 tgth[v][hi] = f0 > 0 ? tg : 0;
             }
         }
     }
 
+    // how far a pure (just) interval above the root sits from the piano's, in cents
+    static float justCents(int iv, bool dom7) {
+        static const float c[12] = { 0.f, 11.7f, 3.9f, 15.6f, -13.7f, -2.0f, -9.8f, 2.0f, 13.7f, -15.6f, -3.9f, -11.7f };
+        if (iv == 10 && dom7) return -31.2f;   // the barbershop seventh: the 7th harmonic
+        return c[iv];
+    }
+
     static int typeLow(int ty)  { static const int lo[6] = { 0, 60, 53, 48, 43, 38 }; return lo[ty]; }
     static int typeHigh(int ty) { static const int hi[6] = { 127, 81, 74, 69, 64, 60 }; return hi[ty]; }
 
-    int chooseNote(int v, int lead, int cmask, int key, const int* used, int nu) const {
+    int chooseNote(int v, int lead, int cmask, int key, int root, const int* used, int nu) const {
         int part = (int)std::lround(params[vp(v, vfPart)]);
-        if (part == pAuto) { static const int autoPart[kVoices] = { pAbove, pBelow, pAbove2, pBelow2, pOctaveDown }; part = autoPart[v]; }
+        if (part == pAuto) { static const int autoPart[kVoices] = { pAbove, pBelow, pAbove2, pBelow2, pRoot }; part = autoPart[v]; }
         const int ty = (int)std::lround(params[vp(v, vfType)]);
         int target;
-        if (part == pUnison) target = lead;
+        const int rootPc = root >= 0 ? root : -1;
+        if (part == pRoot && rootPc < 0) part = pBelow2;   // no chord to take a root from
+        if (part == pRoot) {
+            // the bass sings the chord's root, at least a sixth under the lead
+            target = lead - 8; while (pcOf(target) != rootPc) --target;
+        }
+        else if (part == pUnison) target = lead;
         else if (part == pOctaveDown) target = lead - 12;
         else {
             const bool up = part == pAbove || part == pAbove2;
@@ -689,6 +723,7 @@ private:
             bool clash = false;
             for (int i = 0; i < nu; ++i) if (used[i] == target) clash = true;
             if (!clash || part == pUnison) break;
+            if (part == pRoot) { target -= 12; continue; }   // the bass stays on the root, an octave lower
             const bool up = target >= lead;
             do { target += up ? 1 : -1; } while (!(pool >> pcOf(target) & 1) || std::abs(target - lead) < 3);
         }
@@ -703,6 +738,15 @@ private:
         const double leadHz = std::exp(logF0avg);
         const float base = leadHz > 262.0 ? 1.11f : 1.0f;   // above middle C on average: a higher (smaller) voice   // the lead's own voice size, from its average pitch
         return absF[ty] / base;
+    }
+
+    // the lead's pitch (MIDI) at a moment, between pitch hops
+    float leadMidiAt(int64_t time) const {
+        const double x = (double)time / H - 0.5; const int64_t h0 = (int64_t)std::floor(x);
+        const float a = f0At(h0 * H), b = f0At((h0 + 1) * H);
+        if (a <= 0.f || b <= 0.f) { const float c = a > 0.f ? a : b; return c > 0.f ? (float)hzToMidi(c) : 0.f; }
+        const double fr = x - h0;
+        return (float)((1 - fr) * hzToMidi(a) + fr * hzToMidi(b));
     }
 
     void synthVoice(int v, int64_t until) {
@@ -720,13 +764,23 @@ private:
             if (mi + 1 >= mHead && mk.pos + mk.T < s) return;   // marks haven't got this far yet
             // interval (semitones) at this moment, gliding ~25 ms between notes; the offset's pitch drift on top
             const int64_t h = s / H;
-            const float ivT = ivh[v][h & (hopN - 1)];
+            const float ivT = ivh[v][h & (hopN - 1)], absT = absh[v][h & (hopN - 1)];
             const float glide = std::min(1.f, (float)H / (float)(0.025 * fs_));
             ivNow[v] += (ivT - ivNow[v]) * glide;
+            if (absNow[v] == 0.f || std::fabs(absT - absNow[v]) > 24.f) absNow[v] = absT;
+            absNow[v] += (absT - absNow[v]) * glide;
+            // Vibrato 100%: the harmony moves with the lead's vibrato. 0%: it holds a steady note
+            // (the lead's own pitch at this moment is taken out, so its vibrato doesn't reach the harmony)
+            const float vib = params[hVibrato] * 0.01f;
+            float iv = ivNow[v];
+            if (vib < 0.999f) {
+                const float lm = leadMidiAt(s);
+                if (lm > 0.f && absNow[v] > 0.f) iv = vib * ivNow[v] + (1.f - vib) * (absNow[v] - lm);
+            }
             const float off = params[vp(v, vfOffset)] * 0.01f;
             const float cents = (wander[v][0] * 9.f + (v % 2 ? 3.f : -3.f)) * off;
             const bool voiced = mk.voiced && ivh[v][h & (hopN - 1)] == ivh[v][h & (hopN - 1)];
-            const float ratio = voiced ? std::pow(2.f, (ivNow[v] + cents * 0.01f) / 12.f) : 1.f;
+            const float ratio = voiced ? std::pow(2.f, (iv + cents * 0.01f) / 12.f) : 1.f;
             const float f = voiced ? form : 1.f;
             const int T = mk.T;
             const int Tg = std::max(4, (int)std::lround(T / f));

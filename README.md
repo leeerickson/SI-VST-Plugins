@@ -58,7 +58,7 @@ Signal flow: **Input → Sub Octave + Air Octave (added to the signal) → 4-ban
 
 **Starting point:** set Sub Octave to 20–35% and Air Octave to 15–30%, then lower each band's Threshold until its meter shows 2–4 dB of gain reduction. Balance the bands with Gain / EQ and set the Ceiling to -1 dB.
 
-**Presets** (pulldown in the header): Podcast Master, Livestream Mix, YouTube Loud, Live Voice, Gentle Music Master, Bass Boost, Bright and Airy, Broadcast -23, Lo-fi Warm and Start Fresh. Presets leave your Input and Volume alone.
+**Presets** (pulldown in the header): Podcast Master, Livestream Mix, YouTube Loud, Live Voice, Gentle Music Master, Bass Boost, Bright and Airy, Broadcast -23, Lo-fi Warm, AI Song Polish (for Suno-style tracks: tames the fizzy top, −14 LUFS) and Start Fresh. Presets leave your Input and Volume alone.
 
 ## Room EQ
 
@@ -133,9 +133,11 @@ A complete vocal chain in one plugin. The interface is the chain itself: eight s
 7. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
 8. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
 
-**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Gentle Polish, Singer: Pop Lead, Singer: Ballad, Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything.
+**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Gentle Polish, Singer: Pop Lead, Singer: Ballad, AI Vocal and AI Backing Vocals (for vocals from Suno, Higgsfield and similar: they tame the harsh 7 kHz shimmer and add life only where it's missing), Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything.
 
-**Detailed** view adds Low Cut, the S frequency, compressor Attack/Release, reverb Length/Pre-delay and the output Ceiling. Input and Output gain and meters sit at the bottom, with a peak limiter on the output.
+**Detailed** view adds Low Cut, the S frequency, compressor Attack/Release, reverb Length/Pre-delay, **Auto Air** and the output Ceiling.
+
+**Auto Air** listens to how bright the voice is and adds fresh upper harmonics only when it's dull (a muffled mic, a dark AI vocal). A clear voice is left alone, and the overall level doesn't change. Input and Output gain and meters sit at the bottom, with a peak limiter on the output.
 
 Voice Studio runs 10 ms (480 samples) behind because RNNoise works in 10 ms frames; it reports this latency to the DAW so tracks stay aligned. RNNoise is tuned for 48 kHz sessions; it still works at 44.1 kHz, a little less precisely.
 
@@ -211,20 +213,20 @@ Psychoacoustic motion: makes a sound bounce around in space and drift behind the
 
 Brings every song, clip or video to the same loudness, so a quiet ballad and a loud pop master play at the same level without anyone riding a fader. It's made for **live playback**: events, recitals, OBS music beds, background music. Put it on the playback bus or OBS audio source.
 
-- **Target** is set in LUFS, the loudness unit streaming services and broadcasters use. Presets cover Spotify/YouTube (−14), Apple Music and podcasts (−16), live events and dance recitals (−18), OBS music beds (−24), background music (−26), and EBU R128 (−23) and US A/85 (−24) broadcast.
+- **Target** is set in LUFS, the loudness unit streaming services and broadcasters use. Presets cover Spotify/YouTube (−14), Apple Music and podcasts (−16), live events and dance recitals (−18), OBS music beds (−24), background music (−26), and EBU R128 (−23) and US A/85 (−24) broadcast. Genre presets: Classical & Choir (−18), Jazz, Ambient, Prog (−16), and Loud Dance (−12, with a −1.5 dBTP ceiling).
 - It measures loudness the standard way (ITU-R BS.1770: K-weighting, 3-second short-term window) and moves the gain **slowly**: **Speed** is roughly how long it takes to settle on a new song. Cuts happen four times faster than boosts, and a sudden loud start is pulled down within about half a second.
 - **It doesn't chase the wrong things.** Silence between tracks, pauses and fade-outs **hold** the gain where it is instead of pumping it up. Anything more than **Hold below** under the target (20 dB by default) also holds, so room noise never gets boosted.
 - **Max boost** and **Max cut** limit how far it goes.
 - **Peak protection** (on by default) runs a true-peak limiter at the end, so a boosted song never clips (−1 dBTP by default).
 - The screen shows the last minute: what came in, what goes out against the target (with a ±1 LU band) and the gain it applied. It also says what it's doing: leveling, holding, or catching peaks.
 
-Tested: songs at −27 and −9 LUFS both end up within 0.5 LU of a −16 target, 10 seconds of silence moves the gain by 0.02 dB, and a 12-second fade-out moves it by 0.04 dB.
+Tested: its meter agrees with pyloudnorm (an independent BS.1770 meter) within 0.07 LU at 44.1, 48 and 96 kHz. Songs at −27 and −9 LUFS both end up within 0.5 LU of a −16 target, 10 seconds of silence moves the gain by 0.02 dB, and a 12-second fade-out moves it by 0.04 dB.
 
 ## SI Limiter
 
 A transparent brickwall limiter for the very end of the chain. **Nothing passes the Ceiling**, including the "inter-sample" peaks that appear between samples when audio is played back or encoded to MP3/AAC. Ordinary sample-peak limiters miss these.
 
-- **Ceiling** in dBTP (true peak). Presets follow the delivery specs: −1 dBTP for streaming services and EBU R128, −2 dBTP for US broadcast (A/85) and low bit rate MP3/AAC, and −3 for protecting live PA speakers.
+- **Ceiling** in dBTP (true peak). Presets follow the delivery specs: −1 dBTP for streaming services and EBU R128, −2 dBTP for US broadcast (A/85) and low bit rate MP3/AAC, and −3 for protecting live PA speakers. Genre presets: Loud Genres (−1.5 dBTP, for trap, metal, EDM and drum & bass, which overshoot more when YouTube streams them as Opus) and Classical & Jazz (gentle and slow).
 - **Drive** pushes the level into the limiter for more loudness. **Release** sets how fast the gain comes back. **Auto release** lengthens it while the limiter works hard, which avoids pumping on dense music.
 - **Stereo link** keeps the stereo image steady (100%), or lets each side limit on its own (0%).
 - **Hear removed** plays only what the limiter is taking away, so you can hear whether it's working too hard.
@@ -249,14 +251,20 @@ In Adobe Audition (no MIDI tracks), use the music track: add SI Harmony to the v
 **The stage:** the lead singer stands front and centre, and each harmony voice is a singer in its own colour. Drag a singer left or right to place it in the stereo field, or toward the back to put it further away: a singer at the back is about 5 dB quieter in the dry sound, with more of it in the room (the Blend verb). Put the choir in the back rows and keep a close harmony at the front.
 
 **Each voice:**
-- **Part:** Auto, Above, Above 2, Below, Below 2, Octave down or Unison (a double). Auto gives voice 1 the part above, voice 2 the part below, voice 3 the next one up, and so on.
+- **Part:** Auto, Above, Above 2, Below, Below 2, Octave down, Unison (a double) or **Root (bass)**, which sings the chord's root under everything, the way a barbershop or gospel bass does. Auto gives voice 1 the part above, voice 2 the part below, voice 3 the next one up, voice 4 the next one down and voice 5 the root.
 - **Voice:** Auto keeps your own voice; Soprano, Alto, Tenor, Baritone or Bass change the voice's size (formants) and keep the part in that voice's range.
 - **Level** sets its volume.
 - **Offset** makes it human: the voice comes in a few milliseconds late, and its pitch drifts a few cents, a little differently for each voice.
 
+**Tuning:** **Equal** tunes like a piano. **Ring (just)** tunes each harmony pure against the chord (a major third about 14 cents lower, the barbershop seventh 31 cents lower), so the chord locks and rings the way an a cappella group sounds. Use Equal when a piano or guitar is playing the same chords.
+
+**Vibrato:** at 100% the harmonies move with the lead's vibrato. Turn it down and they hold steady notes under it, as choir and barbershop backing singers do. They still follow the lead's intonation and slides.
+
 **The whole stack:** **Thickness** adds unison copies of every voice, from a small group to a huge choir. **Soften** rolls off the high end of the harmonies so they sit behind the lead. **Blend verb** puts the harmonies (not the lead) in a Mid Verb space. **Harmonies** and **Lead** set the mix; turn the lead down to print a harmony-only track.
 
 How it works: it tracks the lead's pitch, and a harmony note is chosen from the chord (or, on passing notes, a diatonic step in the key). No two voices land on the same note, and none sits a step away from the lead. Each voice is resynthesised one vocal cycle at a time (PSOLA), so it keeps the lead's timing, vibrato, slides and vowels. Consonants pass through softer. The plugin looks 0.3 s ahead so it knows each chord before the harmony needs it. That latency is reported to your host, so everything stays lined up. It uses about 3% of one CPU core.
+
+**Presets** follow how each style is sung: Pop Backing, Three-Part Stack, Country Third Above, Bluegrass Trio, Barbershop Quartet, Gospel Choir, Doo-Wop Oohs, R&B Stack, A Cappella Group, Worship Pads, Female and Male Backing Singers, Octave Down Double, Lead Doubles, Harmonies Only and Start Fresh.
 
 It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
 
@@ -264,12 +272,13 @@ It sounds like a good studio harmonizer, not like separate singers: every voice 
 
 ```bash
 git clone --recursive <this repo>
-make test                    # offline DSP tests
+make test                    # offline DSP tests (incl. mono-fold checks of the wide plugins)
+make xcheck                  # SI Leveler's loudness against pyloudnorm (needs numpy, pyloudnorm)
 make                         # native build (Linux)
 # Windows 64-bit from Linux:
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`).
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
 
 Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer and a zip. That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).

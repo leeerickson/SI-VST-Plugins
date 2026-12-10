@@ -47,9 +47,15 @@ test:
 	$(CXX) -O2 -std=c++11 -o bin-test-orbit test/test_orbit.cpp && ./bin-test-orbit
 	$(CXX) -O2 -std=c++11 -o bin-test-loudness test/test_loudness.cpp && ./bin-test-loudness
 	$(CXX) -O2 -std=c++11 -o bin-test-harmony test/test_harmony.cpp && ./bin-test-harmony
+	$(CXX) -O2 -std=c++11 -o bin-test-mono test/test_mono.cpp && ./bin-test-mono
 	$(CXX) -O2 -std=c++11 -o bin-test-extras test/test_extras.cpp && ./bin-test-extras
 	mkdir -p build-test && for f in $(RNNOISE_SRC); do $(CC) -O2 -w -Ithirdparty/rnnoise/include -c thirdparty/rnnoise/src/$$f.c -o build-test/$$f.o || exit 1; done
 	$(CXX) -O2 -std=c++17 -Ithirdparty/rnnoise/include -o bin-test-voicestudio test/test_voicestudio.cpp build-test/*.o -lm && ./bin-test-voicestudio
+
+# Independent loudness check against pyloudnorm (pip install numpy pyloudnorm)
+xcheck:
+	$(CXX) -O2 -std=c++11 -o bin-test-xcheck-kmeter test/xcheck/kmeter_cli.cpp
+	python3 test/xcheck/xcheck_loudness.py ./bin-test-xcheck-kmeter
 
 clean:
 	$(MAKE) clean -C dpf/dgl
@@ -71,4 +77,4 @@ clean:
 	$(MAKE) clean -C plugins/Harmony
 	rm -rf bin build build-test bin-test-*
 
-.PHONY: dgl plugins test patch-dpf
+.PHONY: dgl plugins test xcheck patch-dpf

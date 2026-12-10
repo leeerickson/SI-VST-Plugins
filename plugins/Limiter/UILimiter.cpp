@@ -27,6 +27,10 @@ static std::vector<Preset> limPresets() {
         { "Transparent Master",        "+2 dB, slow and clean",    { {lmCeiling,-1}, {lmDrive,2}, {lmRelease,300} } },
         { "Loud Master (+6 dB)",       "competitive level",        { {lmCeiling,-1}, {lmDrive,6}, {lmRelease,40} } },
         { "Low Bit Rate (-2 dBTP)",    "for 128 kbps MP3/AAC",     { {lmCeiling,-2} } },
+        // Dense, loud genres overshoot more when streamed as Opus (YouTube), so they get -1.5 dBTP
+        // (from the bitwize-music mastering presets, CC0). Dynamic styles want a gentle, slow limiter.
+        { "Loud Genres (-1.5 dBTP)",   "trap, metal, EDM, drum & bass", { {lmCeiling,-1.5f}, {lmRelease,40} } },
+        { "Classical & Jazz (gentle)", "-1 dBTP, slow, no drive",   { {lmCeiling,-1}, {lmRelease,400}, {lmAuto,1} } },
         { "Start Fresh",               "back to defaults",         { } },
     };
 }

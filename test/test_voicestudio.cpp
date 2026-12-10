@@ -129,6 +129,41 @@ int main() {
         double pk = 0; for (size_t i = 0; i < N; ++i) pk = std::max(pk, (double)std::fabs(oL[i]));
         check(pk <= dbToGain(-1.f) + 1e-4, "limiter holds -1 dB ceiling (peak)", pk);
     }
+    // 11. Auto Air: brightens a dull voice, leaves a clear one alone
+    {
+        auto voice = [&](double fmax, double tiltDbOct) {   // harmonic voice at 180 Hz with a vowel-like tilt
+            std::vector<float> x(N);
+            for (int k = 1; k * 180.0 < fmax; ++k) {
+                const double a = 0.05 * std::pow(10.0, tiltDbOct * std::log2(k) / 20.0);
+                for (size_t i = 0; i < N; ++i) x[i] += (float)(a * std::sin(2 * M_PI * 180.0 * k * i / FS + k));
+            }
+            return x;
+        };
+        auto hfDb = [&](const std::vector<float>& x) {
+            Biquad hp, hp2; hp.highpass(FS, 6000.0, 0.7071); hp2 = hp; double s = 0;
+            for (size_t i = 0; i < x.size(); ++i) { const float y = hp2.process(hp.process(x[i])); if (i > N / 2) s += y * y; }
+            return 10 * std::log10(s + 1e-20);
+        };
+        auto with = [&](const std::vector<float>& x, float amt, float& bright) {
+            VoiceStudioEngine e; e.setSampleRate(FS); e.setParam(vAutoAir, amt);
+            std::vector<float> oL, oR; run(e, x, x, oL, oR); bright = e.brightnessDb(); return hfDb(oL);
+        };
+        float bd, bb, tmp;
+        const auto dark = voice(3500, -9.0), clear = voice(12000, -4.0);
+        const double darkLift = with(dark, 100.f, bd) - with(dark, 0.f, tmp);
+        const double clearLift = with(clear, 100.f, bb) - with(clear, 0.f, tmp);
+        std::printf("    brightness: dull %.1f dB, clear %.1f dB\n", bd, bb);
+        check(darkLift > 6.0, "Auto Air adds upper harmonics to a dull voice (dB above 6 kHz)", darkLift);
+        check(clearLift < 1.0, "...and leaves a clear voice alone (dB)", clearLift);
+        {   // the overall level barely moves: it adds air, not volume
+            VoiceStudioEngine a, b2; a.setSampleRate(FS); b2.setSampleRate(FS); a.setParam(vAutoAir, 100.f);
+            std::vector<float> o1, o2, r1, r2; run(a, dark, dark, o1, r1); run(b2, dark, dark, o2, r2);
+            const double dl = rmsDb(o1, N / 2, N) - rmsDb(o2, N / 2, N);
+            check(std::fabs(dl) < 0.5, "Auto Air keeps the overall level (dB change)", dl);
+        }
+        float z; const double off = with(dark, 0.f, z) - hfDb(dark);
+        check(std::fabs(off) < 0.2, "Auto Air at 0% changes nothing (dB)", off);
+    }
     // 10. Everything on with silence in: no NaNs, no blow-up
     {
         VoiceStudioEngine e; e.setSampleRate(FS);

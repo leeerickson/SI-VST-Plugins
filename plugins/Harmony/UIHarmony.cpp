@@ -23,14 +23,26 @@ static const Color kVoiceCol[kVoices] = {
     Color(255, 196, 92), Color(110, 214, 196), Color(255, 132, 150), Color(150, 160, 255), Color(196, 230, 120)
 };
 
+// Genre presets follow how each style is sung: barbershop and gospel put the bass on the chord's
+// root and tune pure (Ring) with little vibrato; bluegrass is a close trio; R&B stacks wide.
 static std::vector<Preset> harmPresets() {
     return {
         { "Pop Backing (2 parts)",    "a third above, a sixth below",   { {hVoices,2}, {hThickness,20}, {hVerb,30} } },
-        { "Country Third Above",      "one close harmony on top",       { {hVoices,1}, {vp(0,vfPart),pAbove}, {vp(0,vfPan),20}, {hThickness,0}, {hVerb,20}, {hHarmLevel,-5} } },
         { "Three-Part Stack",         "above, below and on top",        { {hVoices,3} } },
-        { "Gospel Choir",             "five parts, wide and huge",      { {hVoices,5}, {hThickness,100}, {hVerb,55}, {hHarmLevel,-3}, {vp(0,vfDepth),45}, {vp(1,vfDepth),45}, {vp(2,vfDepth),75}, {vp(3,vfDepth),75}, {vp(4,vfDepth),95} } },
-        { "Barbershop (4 part)",      "tenor, baritone, bass + lead",   { {hVoices,3}, {vp(0,vfPart),pAbove}, {vp(0,vfType),tTenor}, {vp(1,vfPart),pBelow}, {vp(1,vfType),tBaritone},
-                                                                          {vp(2,vfPart),pOctaveDown}, {vp(2,vfType),tBass}, {vp(2,vfPan),0}, {hThickness,0}, {hVerb,15} } },
+        { "Country Third Above",      "one close harmony on top",       { {hVoices,1}, {vp(0,vfPart),pAbove}, {vp(0,vfPan),20}, {hThickness,0}, {hVerb,20}, {hHarmLevel,-5} } },
+        { "Bluegrass Trio",           "tenor over, baritone under",     { {hVoices,2}, {vp(0,vfPart),pAbove}, {vp(0,vfType),tTenor}, {vp(1,vfPart),pBelow}, {vp(1,vfType),tBaritone},
+                                                                          {vp(0,vfPan),-30}, {vp(1,vfPan),30}, {vp(0,vfDepth),15}, {vp(1,vfDepth),15}, {hTuning,1}, {hVibrato,60}, {hThickness,0}, {hVerb,15} } },
+        { "Barbershop Quartet",       "tenor, baritone, bass on root",  { {hVoices,3}, {vp(0,vfPart),pAbove}, {vp(0,vfType),tTenor}, {vp(1,vfPart),pBelow}, {vp(1,vfType),tBaritone},
+                                                                          {vp(2,vfPart),pRoot}, {vp(2,vfType),tBass}, {vp(0,vfPan),-40}, {vp(1,vfPan),40}, {vp(2,vfPan),14},
+                                                                          {vp(0,vfDepth),20}, {vp(1,vfDepth),20}, {vp(2,vfDepth),50}, {hTuning,1}, {hVibrato,15}, {hThickness,0}, {hVerb,15} } },
+        { "Gospel Choir",             "five parts, pure, wide, huge",   { {hVoices,5}, {hThickness,100}, {hVerb,55}, {hHarmLevel,-3}, {hTuning,1}, {hVibrato,70},
+                                                                          {vp(0,vfDepth),45}, {vp(1,vfDepth),45}, {vp(2,vfDepth),75}, {vp(3,vfDepth),75}, {vp(4,vfDepth),95} } },
+        { "Doo-Wop Oohs",             "soft steady chords behind",      { {hVoices,3}, {vp(2,vfPart),pRoot}, {hVibrato,40}, {hThickness,30}, {hVerb,40}, {hRolloff,6000}, {hHarmLevel,-6},
+                                                                          {vp(0,vfDepth),50}, {vp(1,vfDepth),50}, {vp(2,vfDepth),60} } },
+        { "R&B Stack",                "three wide layered parts",       { {hVoices,3}, {hThickness,50}, {hVibrato,90}, {hVerb,30}, {vp(0,vfPan),-70}, {vp(1,vfPan),70}, {vp(2,vfPan),0} } },
+        { "A Cappella Group",         "five voices, pure, no band",     { {hVoices,5}, {hTuning,1}, {hVibrato,40}, {hThickness,20}, {hVerb,35} } },
+        { "Worship Pads",             "a big soft choir far back",      { {hVoices,5}, {hThickness,100}, {hVibrato,30}, {hVerb,70}, {hHarmLevel,-6}, {hRolloff,5500},
+                                                                          {vp(0,vfDepth),70}, {vp(1,vfDepth),70}, {vp(2,vfDepth),85}, {vp(3,vfDepth),85}, {vp(4,vfDepth),100} } },
         { "Female Backing Singers",   "soprano and alto parts",         { {hVoices,3}, {vp(0,vfType),tSoprano}, {vp(1,vfType),tAlto}, {vp(2,vfType),tSoprano}, {hThickness,30} } },
         { "Male Backing Singers",     "tenor and baritone parts",       { {hVoices,3}, {vp(0,vfType),tTenor}, {vp(1,vfType),tBaritone}, {vp(2,vfType),tTenor}, {hThickness,30} } },
         { "Octave Down Double",       "a deep voice under the lead",    { {hVoices,1}, {vp(0,vfPart),pOctaveDown}, {vp(0,vfPan),0}, {hThickness,10}, {hHarmLevel,-8} } },
@@ -54,11 +66,11 @@ public:
             knob(vp(v, vfLevel),  cx + 23, kStripY + 64, 15, "Level", T.ink);
             knob(vp(v, vfOffset), cx + 69, kStripY + 64, 15, "Offset", T.ink);
         }
-        static const uint32_t g[9] = { hVoices, hSource, hKeyRoot, hKeyScale, hThickness, hRolloff, hVerb, hHarmLevel, hLeadLevel };
-        static const char* const gl[9] = { "Voices", "Chords from", "Key", "Scale", "Thickness", "Soften", "Blend verb", "Harmonies", "Lead" };
-        const float step = kSW / 9.f;
-        for (int i = 0; i < 9; ++i) {
-            Control& k = knob(g[i], kSX + step * (i + 0.5f), 716, i == 4 ? 26 : 22, gl[i], i == 4 || i == 0 ? T.accent : T.ink);
+        static const uint32_t g[11] = { hVoices, hSource, hKeyRoot, hKeyScale, hTuning, hVibrato, hThickness, hRolloff, hVerb, hHarmLevel, hLeadLevel };
+        static const char* const gl[11] = { "Voices", "Chords from", "Key", "Scale", "Tuning", "Vibrato", "Thickness", "Soften", "Blend verb", "Harmonies", "Lead" };
+        const float step = kSW / 11.f;
+        for (int i = 0; i < 11; ++i) {
+            Control& k = knob(g[i], kSX + step * (i + 0.5f), 716, i == 6 ? 24 : 20, gl[i], i == 6 || i == 0 ? T.accent : T.ink);
             if (g[i] == hVoices) k.d.unit = "int";
         }
         presets(harmPresets(), 420, 300);

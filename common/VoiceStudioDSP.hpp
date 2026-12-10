@@ -24,6 +24,7 @@ enum VoiceParam : uint32_t {
     vOutput,
     // detailed
     vLowCut, vCompAttack, vCompRelease, vDeessFreq, vRevLength, vRevPreDelay, vCeiling,
+    vAutoAir,   // 1.6: harmonics added only when the voice is dull (after the bitwize-music polish stage, CC0)
     // meters
     vNoiseRed, vVoice, vCompGR, vDeessGR, vPopGR, vInLvl, vOutLvl,
     kVoiceParamCount
@@ -52,6 +53,7 @@ inline VoiceParamInfo getVoiceParamInfo(uint32_t i) {
     case vRevLength:   return { "Reverb Length","revlen",  "s",   0.3f,   5.f,   1.2f, true,  false };
     case vRevPreDelay: return { "Reverb Pre-delay","revpre","ms",  0.f, 120.f,   25.f, false, false };
     case vCeiling:     return { "Ceiling",     "ceiling",  "dB",  -6.f,   0.f,   -1.f, false, false };
+    case vAutoAir:     return { "Auto Air",    "autoair",  "%",    0.f, 100.f,    0.f, false, false };
     case vNoiseRed:    return { "Noise Removed","nr",      "dB",   0.f,  40.f,    0.f, false, true };
     case vVoice:       return { "Voice",       "vad",      "",     0.f,   1.f,    0.f, false, true };
     case vCompGR:      return { "Compress GR", "comp_gr",  "dB",   0.f,  30.f,    0.f, false, true };
@@ -99,10 +101,10 @@ public:
             if (rn[c]) { rnnoise_destroy(rn[c]); rn[c] = rnnoise_create(nullptr); }
             for (int i = 0; i < kFrame; ++i) { inBuf[c][i] = 0.f; outBuf[c][i] = 0.f; dryBuf[c][i] = 0.f; }
             lc[c].reset(); popLP[c].reset(); popHP[c].reset(); deLP[c].reset(); deHP[c].reset();
-            body[c].reset(); pres[c].reset(); air[c].reset(); warmDC[c].reset(); depthLP[c].reset();
+            body[c].reset(); pres[c].reset(); air[c].reset(); warmDC[c].reset(); depthLP[c].reset(); aaHP[c].reset(); aaHPs[c].reset(); aaBpH[c].reset(); aaBpL[c].reset();
             std::fill(dly[c].begin(), dly[c].end(), 0.f);
         }
-        popDetLo.reset(); popDetHi.reset(); deDet.reset();
+        popDetLo.reset(); popDetHi.reset(); deDet.reset(); aaHi.reset(); aaMidHP.reset(); aaMidLP.reset(); aaEnvHi = aaEnvMid = 0; aaGain = 0; aaLvl = 0;
         framePos = 0; dpos = 0;
         popEnvLo = popEnvHi = 0.f; popGr = 0.f;
         deEnvHF = deEnvFull = 0.f; deGr = 0.f;
@@ -133,6 +135,8 @@ public:
         const float cRel = (float)std::exp(-1.0 / (fs_ * params[vCompRelease] * 0.001));
         const float detAtt = (float)std::exp(-1.0 / (fs_ * 0.001)), detRel = (float)std::exp(-1.0 / (fs_ * 0.080));
         const float warm = params[vWarmth] * 0.01f;
+        const float autoAir = params[vAutoAir] * 0.01f;
+        const float aaCoef = (float)(1.0 - std::exp(-1.0 / (fs_ * 1.5))), aaSlew = (float)(1.0 - std::exp(-1.0 / (fs_ * 0.5)));
         const float width = params[vWidth] * 0.01f;
         const float depth = params[vDepth] * 0.01f;
         const float ceiling = dbToGain(params[vCeiling]);
@@ -219,6 +223,28 @@ public:
 
             // ---- Tone ----
             for (int c = 0; c < 2; ++c) x[c] = air[c].process(pres[c].process(body[c].process(x[c])));
+            if (autoAir > 0.f) {
+                const float m = 0.5f * (x[0] + x[1]);
+                const float hi = aaHi.process(m), mid = aaMidLP.process(aaMidHP.process(m));
+                if (std::fabs(m) > 3e-3f) {   // voiced, not room noise
+                    aaEnvHi += (hi * hi - aaEnvHi) * aaCoef; aaEnvMid += (mid * mid - aaEnvMid) * aaCoef;
+                }
+                // a typical clear vocal sits near -14 dB here; 8 dB duller gets the full amount
+                const float dull = std::fmin(1.f, std::fmax(0.f, (-14.f - brightnessDb()) / 8.f));
+                aaGain += (autoAir * dull * 2.0f - aaGain) * aaSlew;
+                // the upper mids (1.8-4.5 kHz) are driven into a soft, slightly uneven saturator; its new
+                // harmonics land at 4-14 kHz, where a dull voice has little. The drive follows that band's
+                // level, so quiet and loud voices get the same amount.
+                float band[2];
+                for (int c = 0; c < 2; ++c) band[c] = aaBpL[c].process(aaBpH[c].process(x[c]));
+                aaLvl += (0.5f * (band[0] * band[0] + band[1] * band[1]) - aaLvl) * aaCoef;
+                const float drive = 1.2f / std::sqrt(aaLvl + 1e-9f);
+                for (int c = 0; c < 2; ++c) {
+                    const float sat = (std::tanh(drive * band[c] + 0.3f) - std::tanh(0.3f)) / drive;
+                    const float add = aaHP[c].process(aaHPs[c].process(sat - band[c]));
+                    x[c] += aaGain * add;
+                }
+            }
 
             // ---- Width (mono-safe doubler) and Depth (early reflections, distance) ----
             {
@@ -301,6 +327,15 @@ private:
     float deEnvHF = 0, deEnvFull = 0, deGr = 0;
     float compEnv = 0, compGr = 0, limGain = 1.f;
     Biquad warmDC[2], body[2], pres[2], air[2], depthLP[2];
+    // Auto Air: a brightness meter (energy above 4 kHz against 300 Hz-4 kHz, voiced parts only) and an
+    // exciter: saturate, high-pass both the saturated and the clean voice at 3 kHz, add the difference
+    // (only the new upper harmonics). The amount follows how much duller than a typical voice it is.
+    Biquad aaHi, aaMidHP, aaMidLP, aaHP[2], aaHPs[2], aaBpH[2], aaBpL[2];
+    float aaEnvHi = 0, aaEnvMid = 0, aaGain = 0, aaLvl = 0;
+  public:
+    float brightnessDb() const { return 10.f * std::log10((aaEnvHi + 1e-12f) / (aaEnvMid + 1e-12f)); }
+    float autoAirGain() const { return aaGain; }
+  private:
     std::vector<float> dly[2];
     size_t dpos = 0;
     double lfoPh = 0;
@@ -346,6 +381,9 @@ private:
 
     void update() {
         dirty = false;
+        keep(aaHi, [&](Biquad& b) { b.highpass(fs_, 4000.0, kSqrtHalf); });
+        keep(aaMidHP, [&](Biquad& b) { b.highpass(fs_, 300.0, kSqrtHalf); });
+        keep(aaMidLP, [&](Biquad& b) { b.lowpass(fs_, 4000.0, kSqrtHalf); });
         for (int c = 0; c < 2; ++c) {
             keep(lc[c], [&](Biquad& b) { b.highpass(fs_, params[vLowCut], kSqrtHalf); });
             keep(popLP[c], [&](Biquad& b) { b.lowpass(fs_, 150.0, 0.5); });     // Q 0.5 pair sums flat-ish
@@ -355,6 +393,10 @@ private:
             keep(body[c], [&](Biquad& b) { b.lowShelf(fs_, 220.0, params[vBody]); });
             keep(pres[c], [&](Biquad& b) { b.peaking(fs_, 4000.0, 0.9, params[vPresence]); });
             keep(air[c],  [&](Biquad& b) { b.highShelf(fs_, 11000.0, params[vAir]); });
+            keep(aaHP[c], [&](Biquad& b) { b.highpass(fs_, 4200.0, kSqrtHalf); });
+            keep(aaHPs[c], [&](Biquad& b) { b.highpass(fs_, 4200.0, kSqrtHalf); });
+            keep(aaBpH[c], [&](Biquad& b) { b.highpass(fs_, 1800.0, kSqrtHalf); });
+            keep(aaBpL[c], [&](Biquad& b) { b.lowpass(fs_, 4500.0, kSqrtHalf); });
             keep(warmDC[c], [&](Biquad& b) { b.highpass(fs_, 12.0, kSqrtHalf); });
             keep(depthLP[c], [&](Biquad& b) { b.lowpass(fs_, 5500.0, kSqrtHalf); });
         }

@@ -31,6 +31,11 @@ jobs:
       - name: Run DSP tests
         run: make test
 
+      - name: Cross-check loudness against pyloudnorm
+        run: |
+          python3 -m pip install --user --break-system-packages numpy pyloudnorm
+          make xcheck
+
       - name: Build for Windows (64-bit)
         run: |
           make -j4 WINDOWS=true \

@@ -28,6 +28,10 @@ static std::vector<Preset> levPresets() {
         { "Broadcast EBU R128 (-23)",  "European TV and radio",     { {lvTarget,-23}, {lvSpeed,10}, {lvCeiling,-1} } },
         { "Broadcast US A/85 (-24)",   "US TV",                     { {lvTarget,-24}, {lvSpeed,10}, {lvCeiling,-2} } },
         { "Speech and Clips (-16)",    "faster, for talk",          { {lvTarget,-16}, {lvSpeed,3}, {lvFreeze,24} } },
+        // genre targets (from the bitwize-music mastering presets, CC0): quiet, dynamic styles sit lower
+        { "Classical & Choir (-18)",   "keeps quiet passages quiet",{ {lvTarget,-18}, {lvSpeed,14}, {lvMaxBoost,8}, {lvFreeze,24} } },
+        { "Jazz, Ambient, Prog (-16)", "dynamic styles",            { {lvTarget,-16}, {lvSpeed,10} } },
+        { "Loud Dance (-12, -1.5 TP)", "hardstyle, reggaeton, rave",{ {lvTarget,-12}, {lvCeiling,-1.5f} } },
         { "Start Fresh",               "back to defaults",          { } },
     };
 }
