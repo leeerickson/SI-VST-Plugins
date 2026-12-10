@@ -7,6 +7,7 @@
 #include "HarmonyDSP.hpp"
 #include "UiKit.hpp"
 #include "FxUIBase.hpp"
+#include "ChordBus.hpp"
 #include <chrono>
 
 START_NAMESPACE_DISTRHO
@@ -76,6 +77,9 @@ public:
             if (g[i] == hFocus) k.d.unit = "focus";
         }
         presets(harmPresets(), 420, 300);
+        // where the chords come from, and the key, belong to the session, not to a sound: presets leave them
+        keepOutOfPresets(hSource); keepOutOfPresets(hKeyRoot); keepOutOfPresets(hKeyScale); keepOutOfPresets(hListen);
+        listen.place(752, 22, 284, 36, 360); listen.alignRight = true; listen.label = "Listen to"; listen.nameX = 84.f;
         finish();
         for (int k = 0; k < kHist; ++k) { hLead[k] = 0; for (int v = 0; v < kVoices; ++v) hVoice[v][k] = 0; }
     }
@@ -84,6 +88,29 @@ protected:
     float lead = 0, voice[kVoices] = {};
     int key = -1, root = -1, qual = 0, src = sKey;
     float focusHz = 0, focusDb = 0;
+    int listenState = 0;
+    // "Listen to": a dropdown of the SI Chord Senders on the bus right now
+    PresetMenu listen;
+    std::vector<int> listenVals;
+    void refreshListen() {
+        afx::bus::SenderInfo info[afx::bus::kSlots];
+        const int n = afx::bus::list(info, afx::bus::kSlots);
+        const int cur = (int)std::lround(vals[hListen]);
+        listen.list.clear(); listenVals.clear();
+        listen.list.push_back({ "Off", "chords from the sidechain or MIDI", {} }); listenVals.push_back(0);
+        bool seen[afx::bus::kLabels] = {};
+        for (int pass = 0; pass < 2; ++pass)   // live senders first
+            for (int i = 0; i < n; ++i) {
+                const int lb = info[i].label;
+                if (seen[lb] || info[i].alive != (pass == 0)) continue;
+                seen[lb] = true;
+                listen.list.push_back({ kListenNames[lb + 1], info[i].alive ? "SI Chord Sender, live" : "SI Chord Sender, no audio", {} });
+                listenVals.push_back(lb + 1);
+            }
+        if (cur > 0 && !seen[cur - 1]) { listen.list.push_back({ kListenNames[cur], "not found: add SI Chord Sender", {} }); listenVals.push_back(cur); }
+        listen.current = 0;
+        for (size_t i = 0; i < listenVals.size(); ++i) if (listenVals[i] == cur) listen.current = (int)i;
+    }
     float hLead[kHist] = {}, hVoice[kVoices][kHist] = {};
     int hpos = 0;
     float rollCentre = 57.f;
@@ -100,6 +127,7 @@ protected:
         else if (p == oSourceUsed) src = (int)std::lround(v);
         else if (p == oFocusFreq) focusHz = v;
         else if (p == oFocusDb) focusDb = v;
+        else if (p == oListenState) listenState = (int)std::lround(v);
         const auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::milliseconds(25)) {
             last = now;
@@ -212,6 +240,14 @@ protected:
         setValue(vp(v, vfDepth), depth, false);
     }
     bool bodyPress(double x, double y, uint32_t) override {
+        refreshListen();
+        const int pick = listen.press(x, y);
+        if (pick >= 0 && pick < (int)listenVals.size()) {
+            const float v = (float)listenVals[pick];
+            vals[hListen] = v; editParameter(hListen, true); setParameterValue(hListen, v); editParameter(hListen, false);
+            return true;
+        }
+        if (pick != -2) return true;
         const int v = hitSinger(x, y);
         if (v < 0) return false;
         drag = v; dragDy = 0;
@@ -220,6 +256,7 @@ protected:
         return true;
     }
     bool bodyMotion(double x, double y) override {
+        if (listen.motion(x, y)) return true;
         if (drag >= 0) { moveSinger(drag, x + dragDx, y + dragDy); return true; }
         const int h = (y > kStageY && y < kStageY + kStageH) ? hitSinger(x, y) : -1;
         if (h != hover) { hover = h; return true; }
@@ -251,8 +288,14 @@ protected:
         else std::snprintf(b, sizeof b, "from the key");
         Surface::text(*this, lx, kSY + 120, b, root >= 0 ? 30 : 18, root >= 0 ? T.accent : T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
         static const char* const using_[] = { "", "Following the MIDI track", "Following the music track", "Using the key only" };
-        const char* how = using_[src < 1 || src > 3 ? 3 : src];
-        Surface::text(*this, lx, kSY + 156, how, 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        const int lsn = (int)std::lround(vals[hListen]);
+        char how[80];
+        std::snprintf(how, sizeof how, "%s", using_[src < 1 || src > 3 ? 3 : src]);
+        if (lsn > 0 && listenState == 1 && src == sAudio) std::snprintf(how, sizeof how, "Following %s (SI Chord Sender)", kListenNames[lsn]);
+        if (lsn > 0 && listenState == 2)
+            Surface::text(*this, lx, kSY + 156, (std::string(kListenNames[lsn]) + " isn't sending: add SI Chord Sender").c_str(), 11, Color(255, 176, 96), true, ALIGN_LEFT | ALIGN_MIDDLE);
+        else
+            Surface::text(*this, lx, kSY + 156, how, 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         const float fv = vals[hFocus];
         if (std::fabs(fv) >= 2.f) {
             if (fv > 0 && focusDb < -0.3f) std::snprintf(b, sizeof b, "Lead pops: %.1f dB at %.1f kHz", focusDb, focusHz / 1000.f);
@@ -314,12 +357,15 @@ protected:
 
     void drawOverlay() override
     {
+        refreshListen();
+        listen.draw(*this);
         const int nv = (int)std::lround(vals[hVoices]);
         for (int v = nv; v < kVoices; ++v) {
             const float x = kSX + v * (kStripW + kGap);
             beginPath(); roundedRect(x, kStripY, kStripW, kStripH, 14); fillColor(Color(12, 14, 20, 0.55f)); fill();
             Surface::text(*this, x + kStripW - 14, kStripY + 20, "off", 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
         }
+        listen.drawList(*this);   // on top of everything
     }
 };
 

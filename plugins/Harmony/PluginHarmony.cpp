@@ -4,6 +4,7 @@
 #include "Version.hpp"
 #include "PluginExtras.hpp"
 #include "HarmonyDSP.hpp"
+#include "ChordBus.hpp"
 
 #if defined(__SSE__) || defined(_M_X64) || defined(__x86_64__)
 # include <xmmintrin.h>
@@ -129,7 +130,16 @@ protected:
             // copy the inputs: hosts may process in place
             float l[32], r[32], sl[32], sr[32];
             std::memcpy(l, ip[0], n * sizeof(float)); std::memcpy(r, ip[1], n * sizeof(float));
-            std::memcpy(sl, ip[2], n * sizeof(float)); std::memcpy(sr, ip[3], n * sizeof(float));
+            // the chords come from the sidechain, or from the SI Chord Sender chosen in "Listen to"
+            const int listen = (int)std::lround(glide.value(hListen)) - 1;
+            if (listen >= 0) {
+                const afx::bus::Reader::Status st = reader.read(listen, sl, n);
+                std::memcpy(sr, sl, n * sizeof(float));
+                engine.setListenState(st == afx::bus::Reader::kLive ? 1 : 2);
+            } else {
+                std::memcpy(sl, ip[2], n * sizeof(float)); std::memcpy(sr, ip[3], n * sizeof(float));
+                engine.setListenState(0);
+            }
             engine.process(l, r, sl, sr, op[0], op[1], n);
             bypass.mix(op, n, fs);
             off += n;
@@ -141,6 +151,7 @@ private:
     afx::harm::HarmonyEngine engine;
     afx::ParamGlide glide;
     afx::SoftBypass bypass;
+    afx::bus::Reader reader;
     uint32_t lastLatency = 0;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginHarmony)
 };

@@ -39,7 +39,8 @@ enum HarmParam : uint32_t {
     hVoiceBase,                                             // per voice: part, type, pan, level, offset, depth
     hTuning = hVoiceBase + kVoices * kPerVoice, hVibrato,   // added in 1.6, after the voices so 1.5 sessions still load
     hFocus,                                                 // added in 1.7
-    oKey, oChordRoot, oChordQual, oSourceUsed, oLead, oFocusFreq, oFocusDb,
+    hListen,                                                // added in 1.8: an SI Chord Sender to take chords from
+    oKey, oChordRoot, oChordQual, oSourceUsed, oLead, oFocusFreq, oFocusDb, oListenState,
     oVoiceNote, kHarmCount = oVoiceNote + kVoices
 };
 enum VoiceField { vfPart = 0, vfType, vfPan, vfLevel, vfOffset, vfDepth };
@@ -55,6 +56,9 @@ static const char* const kKeyNames[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "
 static const char* const kScaleNames[] = { "Major", "Minor" };
 static const char* const kPartNames[] = { "Auto", "Above", "Above 2", "Below", "Below 2", "Octave down", "Unison", "Root (bass)" };
 static const char* const kTuningNames[] = { "Equal", "Ring (just)" };
+// "Listen to": off, or the name of an SI Chord Sender (same names as the sender offers)
+static const char* const kListenNames[] = { "Off", "Music", "Full Mix", "Piano", "Keys", "Acoustic Guitar", "Electric Guitar", "Bass",
+                                            "Strings", "Pads", "Synth", "Organ", "Band", "Track A", "Track B", "Track C", "Track D" };
 static const char* const kTypeNames[] = { "Auto", "Soprano", "Alto", "Tenor", "Baritone", "Bass" };
 static const char* const kQualNames[] = { "", "m", "7", "m7", "dim" };
 
@@ -92,6 +96,8 @@ inline const FxParam& info(uint32_t i) {
         P[hTuning]     = { "Tuning",       "tuning",    "",   0.f,  1.f,  0.f, fxInt, kTuningNames, 2 };
         P[hVibrato]    = { "Vibrato",      "vibrato",   "%",  0.f, 100.f, 100.f, 0, nullptr, 0 };
         P[hFocus]      = { "Lead Focus",   "focus",     "",  -100.f, 100.f, 0.f, 0, nullptr, 0 };
+        P[hListen]     = { "Listen To",    "listen",    "",   0.f, 16.f, 0.f, fxInt, kListenNames, 17 };
+        P[oListenState] = { "Listen State", "out_listen", "", 0.f, 2.f, 0.f, fxOut, nullptr, 0 };
         P[oFocusFreq]  = { "Focus Freq",   "out_ffreq", "Hz",  0.f, 20000.f, 0.f, fxOut, nullptr, 0 };
         P[oFocusDb]    = { "Focus Depth",  "out_fdb",   "dB", -24.f, 24.f, 0.f, fxOut, nullptr, 0 };
         P[oKey]        = { "Detected Key", "out_key",   "",  -1.f, 23.f, -1.f, fxOut, nullptr, 0 };
@@ -385,11 +391,14 @@ public:
         if (i == oSourceUsed) return (float)srcUsed;
         if (i == oLead) return leadOut;
         if (i == oFocusFreq) return focus.shownFreq;
+        if (i == oListenState) return (float)listenState;
         if (i == oFocusDb) return focus.shownDb;
         if (i >= oVoiceNote && i < oVoiceNote + kVoices) return voiceOut[i - oVoiceNote];
         return 0.f;
     }
     uint32_t latency() const { return (uint32_t)L; }
+    // set by the plugin: 0 off, 1 hearing the chosen SI Chord Sender, 2 that sender isn't there
+    void setListenState(int st) { listenState = st; }
 
     void setSampleRate(double fs) {
         fs_ = fs;
@@ -593,7 +602,7 @@ private:
     FocusEq focus;
 
     // what's shown
-    int curKey = -1, curRoot = -1, curQual = 0, srcUsed = sKey;
+    int curKey = -1, curRoot = -1, curQual = 0, srcUsed = sKey, listenState = 0;
     float leadOut = 0, voiceOut[kVoices] = {};
 
     float rnd() { rng = rng * 1664525u + 1013904223u; return ((rng >> 8) & 0xFFFF) / 65535.f * 2.f - 1.f; }

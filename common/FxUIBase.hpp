@@ -28,7 +28,7 @@ public:
         surf.onEdit = [this](uint32_t p, bool s) { editParameter(p, s); };
         for (uint32_t i = 0; i < count_ && i < kMaxParams; ++i) {
             const FxParam& in = info_(i);
-            defs[i] = in.def; settable[i] = !(in.flags & fxOut);
+            defs[i] = in.def; settable[i] = !(in.flags & fxOut); presetable[i] = settable[i];
             if (settable[i]) { vals[i] = in.def; }
         }
     }
@@ -38,6 +38,8 @@ protected:
     PresetMenu menu;
     float vals[kMaxParams] = {}, defs[kMaxParams] = {};
     bool settable[kMaxParams] = {};
+    bool presetable[kMaxParams] = {};   // settable, and changed by presets (routing settings are left alone)
+    void keepOutOfPresets(uint32_t p) { if (p < kMaxParams) presetable[p] = false; }
 
     // ---- building blocks for the plugin's constructor ----
     Desc desc(uint32_t i) const {
@@ -151,12 +153,12 @@ private:
     const char* first_; const char* second_;
     Glyph glyph_; bool joined_;
 
-    void rematch() { menu.match(vals, defs, settable, count_); }
+    void rematch() { menu.match(vals, defs, presetable, count_); }
     void applyPreset(int i)
     {
         const Preset& pr = menu.list[i];
         for (uint32_t p = 0; p < count_; ++p) {
-            if (!settable[p]) continue;
+            if (!presetable[p]) continue;
             const float v = PresetMenu::valueFor(pr, p, defs[p]);
             vals[p] = v; editParameter(p, true); setParameterValue(p, v); editParameter(p, false);
             surf.setValue(p, v); valueChanged(p);

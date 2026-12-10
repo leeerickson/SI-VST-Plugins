@@ -822,7 +822,7 @@ private:
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
              kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
-             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony };
+             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -953,6 +953,22 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             if (k == 0) g.moveTo(x, y); else g.lineTo(x, y);
         }
         g.strokeWidth(s * 0.08f); g.stroke();
+        break; }
+    case kGlyphSender: {  // a small chord with waves going out to the right: it broadcasts what it hears
+        const float hx = cx - s * 0.22f;
+        static const float off[3] = { 0.26f, 0.04f, -0.18f };
+        for (int i = 0; i < 3; ++i) {
+            g.save(); g.translate(hx, cy + off[i] * s); g.rotate(-0.40f);
+            g.beginPath(); g.ellipse(0, 0, s * 0.11f, s * 0.078f); g.fillColor(withAlpha(c, i == 0 ? 1.f : 0.66f)); g.fill(); g.restore();
+        }
+        g.beginPath(); g.moveTo(hx + s * 0.10f, cy + s * 0.24f); g.lineTo(hx + s * 0.10f, cy - s * 0.40f);
+        g.strokeColor(c); g.strokeWidth(s * 0.06f); g.stroke();
+        for (int k = 0; k < 3; ++k) {
+            const float r = s * (0.20f + 0.14f * k);
+            g.beginPath(); g.arc(cx + s * 0.02f, cy, r, -0.7f, 0.7f, NanoVG::CW);
+            g.strokeColor(withAlpha(c, 0.9f - 0.25f * k)); g.strokeWidth(s * 0.055f); g.stroke();
+        }
+        g.fillColor(c);
         break; }
     case kGlyphHarmony: { // a chord: three note heads stacked in thirds on one stem, the lead brightest
         static const float off[3] = { 0.32f, 0.07f, -0.18f };

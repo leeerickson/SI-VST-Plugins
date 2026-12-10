@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Sixteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Seventeen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -250,6 +250,8 @@ In Adobe Audition (no MIDI tracks), use the music track: add SI Harmony to the v
 
 **The stage:** the lead singer stands front and centre, and each harmony voice is a singer in its own colour. Drag a singer left or right to place it in the stereo field, or toward the back to put it further away: a singer at the back is about 5 dB quieter in the dry sound, with more of it in the room (the Blend verb). Put the choir in the back rows and keep a close harmony at the front.
 
+**Listen to (pick the chord track from inside the plugin):** put **SI Chord Sender** on any track (the music, a piano, a guitar) and choose its name, such as "Piano". In SI Harmony, the **Listen to** menu at the top right lists every sender that's playing, and you just pick one. No sidechain routing. The screen then says "Following Piano (SI Chord Sender)", or warns you if that sender isn't there. This works in Audition, and also in DAWs that run plugins in separate processes. Presets don't change Listen to, Chords from or the key.
+
 **Each voice:**
 - **Part:** Auto, Above, Above 2, Below, Below 2, Octave down, Unison (a double) or **Root (bass)**, which sings the chord's root under everything, the way a barbershop or gospel bass does. Auto gives voice 1 the part above, voice 2 the part below, voice 3 the next one up, voice 4 the next one down and voice 5 the root.
 - **Voice:** Auto keeps your own voice; Soprano, Alto, Tenor, Baritone or Bass change the voice's size (formants) and keep the part in that voice's range.
@@ -272,6 +274,16 @@ How it works: it tracks the lead's pitch, and a harmony note is chosen from the 
 **Presets** follow how each style is sung: Pop Backing, Three-Part Stack, Country Third Above, Bluegrass Trio, Barbershop Quartet, Gospel Choir, Doo-Wop Oohs, R&B Stack, A Cappella Group, Worship Pads, Female and Male Backing Singers, Octave Down Double, Lead Doubles, Harmonies Only and Start Fresh.
 
 It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
+
+## SI Chord Sender
+
+![SI Chord Sender](docs/screenshots/si-chord-sender.png)
+
+The partner to SI Harmony. Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony.
+
+- The audio passes through untouched, with no latency.
+- It shows the chord and key it hears on its track, the track level, and a green light when an SI Harmony is listening.
+- It shares the track over the computer's shared memory, so it works across tracks, buses and even plugin sandboxes on the same computer. If two senders use the same name, SI Harmony follows the first one.
 
 ## Building
 
