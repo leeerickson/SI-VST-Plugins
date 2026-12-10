@@ -38,7 +38,8 @@ enum HarmParam : uint32_t {
     hVoices = 0, hSource, hKeyRoot, hKeyScale, hThickness, hRolloff, hVerb, hHarmLevel, hLeadLevel,
     hVoiceBase,                                             // per voice: part, type, pan, level, offset, depth
     hTuning = hVoiceBase + kVoices * kPerVoice, hVibrato,   // added in 1.6, after the voices so 1.5 sessions still load
-    oKey, oChordRoot, oChordQual, oSourceUsed, oLead,
+    hFocus,                                                 // added in 1.7
+    oKey, oChordRoot, oChordQual, oSourceUsed, oLead, oFocusFreq, oFocusDb,
     oVoiceNote, kHarmCount = oVoiceNote + kVoices
 };
 enum VoiceField { vfPart = 0, vfType, vfPan, vfLevel, vfOffset, vfDepth };
@@ -90,6 +91,9 @@ inline const FxParam& info(uint32_t i) {
         }
         P[hTuning]     = { "Tuning",       "tuning",    "",   0.f,  1.f,  0.f, fxInt, kTuningNames, 2 };
         P[hVibrato]    = { "Vibrato",      "vibrato",   "%",  0.f, 100.f, 100.f, 0, nullptr, 0 };
+        P[hFocus]      = { "Lead Focus",   "focus",     "",  -100.f, 100.f, 0.f, 0, nullptr, 0 };
+        P[oFocusFreq]  = { "Focus Freq",   "out_ffreq", "Hz",  0.f, 20000.f, 0.f, fxOut, nullptr, 0 };
+        P[oFocusDb]    = { "Focus Depth",  "out_fdb",   "dB", -24.f, 24.f, 0.f, fxOut, nullptr, 0 };
         P[oKey]        = { "Detected Key", "out_key",   "",  -1.f, 23.f, -1.f, fxOut, nullptr, 0 };
         P[oChordRoot]  = { "Chord Root",   "out_root",  "",  -1.f, 11.f, -1.f, fxOut, nullptr, 0 };
         P[oChordQual]  = { "Chord Type",   "out_qual",  "",   0.f,  4.f,  0.f, fxOut, nullptr, 0 };
@@ -273,6 +277,99 @@ private:
     }
 };
 
+// ------------------------------------------------------------------ Lead Focus EQ
+// An EQ on the harmonies that listens to the lead (a sidechain EQ).
+//   Pop (focus > 0): a notch in the harmonies at the band where the lead's presence and the
+//     harmonies collide most (1.8-4.6 kHz, where words are understood), deeper while the lead is singing, plus a gentle broad
+//     presence dip, so the lead's words cut through the stack.
+//   Blend (focus < 0): a matching EQ: eight bands shape the harmonies' long-term tone toward the
+//     lead's (formant shifts, softening and thickness change it), so they sound like one group.
+class FocusEq {
+public:
+    static constexpr int kB = 8;
+    float shownFreq = 0.f, shownDb = 0.f;
+
+    void setSampleRate(double fs) {
+        fs_ = fs;
+        for (int b = 0; b < kB; ++b) { bpL[b].bandpass(fs, centre(b), 1.2); bpH[b] = bpL[b]; }
+        fast = (float)(1.0 - std::exp(-1.0 / (0.06 * fs)));
+        slow = (float)(1.0 - std::exp(-1.0 / (2.0 * fs)));
+        reset();
+    }
+    void reset() {
+        for (int b = 0; b < kB; ++b) {
+            bpL[b].reset(); bpH[b].reset(); lf[b] = hf[b] = ls[b] = hs[b] = 0.f; g[b] = 0.f;
+            for (int c = 0; c < 4; ++c) eq[c][b].reset();
+        }
+        active = false; shownFreq = shownDb = 0.f;
+    }
+    // one sample of the lead and of the harmonies (before this EQ)
+    inline void analyse(float lead, float harm) {
+        for (int b = 0; b < kB; ++b) {
+            const float a = bpL[b].process(lead), h = bpH[b].process(harm);
+            lf[b] += (a * a - lf[b]) * fast; hf[b] += (h * h - hf[b]) * fast;
+            ls[b] += (a * a - ls[b]) * slow; hs[b] += (h * h - hs[b]) * slow;
+        }
+    }
+    // once per chunk: new band gains (focus -1..1)
+    void update(float focusAmt, uint32_t m) {
+        float target[kB] = {};
+        float lt = 1e-12f, ht = 1e-12f, lts = 1e-12f, hts = 1e-12f;
+        for (int b = 0; b < kB; ++b) { lt += lf[b]; ht += hf[b]; lts += ls[b]; hts += hs[b]; }
+        int notchBand = -1;
+        if (focusAmt > 0.f) {
+            // where the lead's presence and the harmonies overlap most
+            float best = 0.f;
+            for (int b = 4; b <= 6; ++b) { const float v = (lf[b] / lt) * (hf[b] / ht); if (v > best) { best = v; notchBand = b; } }
+            const float act = lt / (lt + 0.05f * lts);   // ~1 while the lead sings, falls away in its gaps
+            if (notchBand >= 0) {
+                target[notchBand] -= 6.f * focusAmt * act;
+                if (notchBand > 0) target[notchBand - 1] -= 3.f * focusAmt * act;
+                if (notchBand < kB - 1) target[notchBand + 1] -= 3.f * focusAmt * act;
+            }
+            target[4] -= 1.5f * focusAmt; target[5] -= 1.5f * focusAmt;
+        } else if (focusAmt < 0.f && lts > 1e-9f && hts > 1e-9f) {
+            for (int b = 0; b < kB; ++b) {
+                const float l = ls[b] / lts, h = hs[b] / hts;
+                if (l < 1e-6f || h < 1e-6f) continue;   // nothing there to match
+                const float d = 10.f * std::log10(l / h);
+                target[b] = std::fmax(-6.f, std::fmin(6.f, d)) * -focusAmt;
+            }
+        }
+        // glide: quick for Pop (it follows words), slow for Blend (a tone match)
+        const float tc = focusAmt >= 0.f ? 0.03f : 0.3f;
+        const float k = (float)(1.0 - std::exp(-(double)m / (tc * fs_)));
+        bool any = false;
+        float deepest = 0.f; int deepBand = -1;
+        for (int b = 0; b < kB; ++b) {
+            g[b] += (target[b] - g[b]) * k;
+            if (std::fabs(g[b]) > 0.01f) any = true;
+            if (std::fabs(g[b]) > std::fabs(deepest)) { deepest = g[b]; deepBand = b; }
+        }
+        if (any && !active) for (int c = 0; c < 4; ++c) for (int b = 0; b < kB; ++b) eq[c][b].reset();
+        active = any;
+        if (!active) { shownFreq = 0.f; shownDb = 0.f; return; }
+        for (int b = 0; b < kB; ++b) {
+            Biquad d; d.peaking(fs_, centre(b), 1.4, g[b]);
+            for (int c = 0; c < 4; ++c) { Biquad& e = eq[c][b]; e.b0 = d.b0; e.b1 = d.b1; e.b2 = d.b2; e.a1 = d.a1; e.a2 = d.a2; }
+        }
+        shownDb = deepest; shownFreq = deepBand >= 0 ? centre(deepBand) : 0.f;
+    }
+    inline float process(int ch, float x) {
+        if (!active) return x;
+        for (int b = 0; b < kB; ++b) x = eq[ch][b].process(x);
+        return x;
+    }
+    float gainDb(int b) const { return g[b]; }
+    static float centre(int b) { static const float c[kB] = { 180.f, 350.f, 650.f, 1100.f, 1800.f, 2900.f, 4600.f, 7500.f }; return c[b]; }
+private:
+    double fs_ = 48000;
+    Biquad bpL[kB], bpH[kB], eq[4][kB];
+    float lf[kB] = {}, hf[kB] = {}, ls[kB] = {}, hs[kB] = {}, g[kB] = {};
+    float fast = 0.001f, slow = 0.0001f;
+    bool active = false;
+};
+
 // ------------------------------------------------------------------ the engine
 class HarmonyEngine {
 public:
@@ -287,6 +384,8 @@ public:
         if (i == oChordQual) return (float)curQual;
         if (i == oSourceUsed) return (float)srcUsed;
         if (i == oLead) return leadOut;
+        if (i == oFocusFreq) return focus.shownFreq;
+        if (i == oFocusDb) return focus.shownDb;
         if (i >= oVoiceNote && i < oVoiceNote + kVoices) return voiceOut[i - oVoiceNote];
         return 0.f;
     }
@@ -310,6 +409,7 @@ public:
         lpA.lowpass(fs, 1000.0, 0.7071); lpB = lpA; decLp.lowpass(fs, fs * 0.42 / D, 0.7071);
         chords.setSampleRate(fs);
         verb.setSampleRate(fs);
+        focus.setSampleRate(fs);
         reset();
     }
 
@@ -324,7 +424,7 @@ public:
             for (int k = 0; k < 4; ++k) { wander[v][k] = 0; wanderT[v][k] = 0; tapInit[v][k] = false; phase[v][k] = 0.7f * k; }
         }
         t = 0; decPos = 0; hopsDone = 0; arrHop = 0; mHead = mTail = 0; aNext = 0;
-        lpA.reset(); lpB.reset(); decLp.reset(); chords.reset(); verb.reset();
+        lpA.reset(); lpB.reset(); decLp.reset(); chords.reset(); verb.reset(); focus.reset();
         for (auto* b : { &hpL, &hpR, &rlL1, &rlR1, &rlL2, &rlR2, &srL, &srR }) b->reset();
         midiMask = 0; midiLowest = 128; midiChordMask = 0; midiRoot = -1; lastMidiT = -(int64_t)1e12; midiHead = 0;
         for (bool& m : midiHeld) m = false;
@@ -383,6 +483,7 @@ public:
             const int64_t t0 = t - (int64_t)m - L;
             for (int v = 0; v < nv; ++v) synthVoice(v, t0 + m + 2048);
             prepareTaps(nv, thick, m);
+            focus.update(params[hFocus] * 0.01f, m);
             for (uint32_t i = 0; i < m; ++i) {
                 const int64_t to = t0 + (int64_t)i;
                 const float lead = to >= 0 ? in[to & (ringN - 1)] : 0.f;
@@ -396,6 +497,8 @@ public:
                 hl = rlL2.process(rlL1.process(hpL.process(hl)));
                 hr = rlR2.process(rlR1.process(hpR.process(hr)));
                 sl = srL.process(sl); sr = srR.process(sr);   // the verb send, softened the same way (cheaper: one filter)
+                focus.analyse(lead, 0.5f * (hl + hr));
+                hl = focus.process(0, hl); hr = focus.process(1, hr); sl = focus.process(2, sl); sr = focus.process(3, sr);
                 drL[i] = hl; drR[i] = hr; vbL[i] = sl; vbR[i] = sr;
                 outL[done + i] = lead * leadG;   // harmonies added after the verb
                 outR[done + i] = lead * leadG;
@@ -426,6 +529,7 @@ public:
     int keyAt(int64_t time) const { return keyh[(time / H) & (hopN - 1)]; }
     int maskAt(int64_t time) const { return chordh[(time / H) & (hopN - 1)]; }
     int pitchHopSize() const { return H; }
+    float focusGainDb(int b) const { return focus.gainDb(b); }
 
 private:
     double fs_ = 48000.0;
@@ -486,6 +590,7 @@ private:
     Biquad hpL, hpR, rlL1, rlR1, rlL2, rlR2, srL, srR;
     float filtersFor = -1;
     MidVerbEngine verb;
+    FocusEq focus;
 
     // what's shown
     int curKey = -1, curRoot = -1, curQual = 0, srcUsed = sKey;

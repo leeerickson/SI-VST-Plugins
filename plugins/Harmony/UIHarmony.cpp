@@ -27,27 +27,27 @@ static const Color kVoiceCol[kVoices] = {
 // root and tune pure (Ring) with little vibrato; bluegrass is a close trio; R&B stacks wide.
 static std::vector<Preset> harmPresets() {
     return {
-        { "Pop Backing (2 parts)",    "a third above, a sixth below",   { {hVoices,2}, {hThickness,20}, {hVerb,30} } },
+        { "Pop Backing (2 parts)",    "a third above, a sixth below",   { {hVoices,2}, {hThickness,20}, {hVerb,30}, {hFocus,40} } },
         { "Three-Part Stack",         "above, below and on top",        { {hVoices,3} } },
         { "Country Third Above",      "one close harmony on top",       { {hVoices,1}, {vp(0,vfPart),pAbove}, {vp(0,vfPan),20}, {hThickness,0}, {hVerb,20}, {hHarmLevel,-5} } },
         { "Bluegrass Trio",           "tenor over, baritone under",     { {hVoices,2}, {vp(0,vfPart),pAbove}, {vp(0,vfType),tTenor}, {vp(1,vfPart),pBelow}, {vp(1,vfType),tBaritone},
                                                                           {vp(0,vfPan),-30}, {vp(1,vfPan),30}, {vp(0,vfDepth),15}, {vp(1,vfDepth),15}, {hTuning,1}, {hVibrato,60}, {hThickness,0}, {hVerb,15} } },
         { "Barbershop Quartet",       "tenor, baritone, bass on root",  { {hVoices,3}, {vp(0,vfPart),pAbove}, {vp(0,vfType),tTenor}, {vp(1,vfPart),pBelow}, {vp(1,vfType),tBaritone},
                                                                           {vp(2,vfPart),pRoot}, {vp(2,vfType),tBass}, {vp(0,vfPan),-40}, {vp(1,vfPan),40}, {vp(2,vfPan),14},
-                                                                          {vp(0,vfDepth),20}, {vp(1,vfDepth),20}, {vp(2,vfDepth),50}, {hTuning,1}, {hVibrato,15}, {hThickness,0}, {hVerb,15} } },
-        { "Gospel Choir",             "five parts, pure, wide, huge",   { {hVoices,5}, {hThickness,100}, {hVerb,55}, {hHarmLevel,-3}, {hTuning,1}, {hVibrato,70},
+                                                                          {vp(0,vfDepth),20}, {vp(1,vfDepth),20}, {vp(2,vfDepth),50}, {hTuning,1}, {hVibrato,15}, {hThickness,0}, {hVerb,15}, {hFocus,-50} } },
+        { "Gospel Choir",             "five parts, pure, wide, huge",   { {hVoices,5}, {hThickness,100}, {hVerb,55}, {hHarmLevel,-3}, {hTuning,1}, {hVibrato,70}, {hFocus,-30},
                                                                           {vp(0,vfDepth),45}, {vp(1,vfDepth),45}, {vp(2,vfDepth),75}, {vp(3,vfDepth),75}, {vp(4,vfDepth),95} } },
-        { "Doo-Wop Oohs",             "soft steady chords behind",      { {hVoices,3}, {vp(2,vfPart),pRoot}, {hVibrato,40}, {hThickness,30}, {hVerb,40}, {hRolloff,6000}, {hHarmLevel,-6},
+        { "Doo-Wop Oohs",             "soft steady chords behind",      { {hVoices,3}, {vp(2,vfPart),pRoot}, {hVibrato,40}, {hThickness,30}, {hVerb,40}, {hRolloff,6000}, {hHarmLevel,-6}, {hFocus,30},
                                                                           {vp(0,vfDepth),50}, {vp(1,vfDepth),50}, {vp(2,vfDepth),60} } },
-        { "R&B Stack",                "three wide layered parts",       { {hVoices,3}, {hThickness,50}, {hVibrato,90}, {hVerb,30}, {vp(0,vfPan),-70}, {vp(1,vfPan),70}, {vp(2,vfPan),0} } },
-        { "A Cappella Group",         "five voices, pure, no band",     { {hVoices,5}, {hTuning,1}, {hVibrato,40}, {hThickness,20}, {hVerb,35} } },
-        { "Worship Pads",             "a big soft choir far back",      { {hVoices,5}, {hThickness,100}, {hVibrato,30}, {hVerb,70}, {hHarmLevel,-6}, {hRolloff,5500},
+        { "R&B Stack",                "three wide layered parts",       { {hVoices,3}, {hThickness,50}, {hVibrato,90}, {hVerb,30}, {hFocus,50}, {vp(0,vfPan),-70}, {vp(1,vfPan),70}, {vp(2,vfPan),0} } },
+        { "A Cappella Group",         "five voices, pure, no band",     { {hVoices,5}, {hTuning,1}, {hVibrato,40}, {hThickness,20}, {hVerb,35}, {hFocus,-50} } },
+        { "Worship Pads",             "a big soft choir far back",      { {hVoices,5}, {hThickness,100}, {hVibrato,30}, {hVerb,70}, {hHarmLevel,-6}, {hRolloff,5500}, {hFocus,60},
                                                                           {vp(0,vfDepth),70}, {vp(1,vfDepth),70}, {vp(2,vfDepth),85}, {vp(3,vfDepth),85}, {vp(4,vfDepth),100} } },
         { "Female Backing Singers",   "soprano and alto parts",         { {hVoices,3}, {vp(0,vfType),tSoprano}, {vp(1,vfType),tAlto}, {vp(2,vfType),tSoprano}, {hThickness,30} } },
         { "Male Backing Singers",     "tenor and baritone parts",       { {hVoices,3}, {vp(0,vfType),tTenor}, {vp(1,vfType),tBaritone}, {vp(2,vfType),tTenor}, {hThickness,30} } },
         { "Octave Down Double",       "a deep voice under the lead",    { {hVoices,1}, {vp(0,vfPart),pOctaveDown}, {vp(0,vfPan),0}, {hThickness,10}, {hHarmLevel,-8} } },
         { "Lead Doubles (wide)",      "two unison doubles, L and R",    { {hVoices,2}, {vp(0,vfPart),pUnison}, {vp(1,vfPart),pUnison}, {vp(0,vfPan),-70}, {vp(1,vfPan),70},
-                                                                          {vp(0,vfOffset),70}, {vp(1,vfOffset),85}, {vp(0,vfDepth),10}, {vp(1,vfDepth),10}, {hThickness,0}, {hVerb,10}, {hRolloff,10000} } },
+                                                                          {vp(0,vfOffset),70}, {vp(1,vfOffset),85}, {vp(0,vfDepth),10}, {vp(1,vfDepth),10}, {hThickness,0}, {hVerb,10}, {hRolloff,10000}, {hFocus,-60} } },
         { "Harmonies Only",           "lead muted, for printing a track", { {hVoices,3}, {hLeadLevel,-60}, {hHarmLevel,0} } },
         { "Start Fresh",              "back to defaults",               { } },
     };
@@ -66,12 +66,14 @@ public:
             knob(vp(v, vfLevel),  cx + 23, kStripY + 64, 15, "Level", T.ink);
             knob(vp(v, vfOffset), cx + 69, kStripY + 64, 15, "Offset", T.ink);
         }
-        static const uint32_t g[11] = { hVoices, hSource, hKeyRoot, hKeyScale, hTuning, hVibrato, hThickness, hRolloff, hVerb, hHarmLevel, hLeadLevel };
-        static const char* const gl[11] = { "Voices", "Chords from", "Key", "Scale", "Tuning", "Vibrato", "Thickness", "Soften", "Blend verb", "Harmonies", "Lead" };
-        const float step = kSW / 11.f;
-        for (int i = 0; i < 11; ++i) {
-            Control& k = knob(g[i], kSX + step * (i + 0.5f), 716, i == 6 ? 24 : 20, gl[i], i == 6 || i == 0 ? T.accent : T.ink);
+        static const uint32_t g[12] = { hVoices, hSource, hKeyRoot, hKeyScale, hTuning, hVibrato, hThickness, hFocus, hRolloff, hVerb, hHarmLevel, hLeadLevel };
+        static const char* const gl[12] = { "Voices", "Chords from", "Key", "Scale", "Tuning", "Vibrato", "Thickness", "Lead focus", "Soften", "Blend verb", "Harmonies", "Lead" };
+        const float step = kSW / 12.f;
+        for (int i = 0; i < 12; ++i) {
+            const bool big = g[i] == hThickness || g[i] == hFocus;
+            Control& k = knob(g[i], kSX + step * (i + 0.5f), 716, big ? 23 : 19, gl[i], big || i == 0 ? T.accent : T.ink);
             if (g[i] == hVoices) k.d.unit = "int";
+            if (g[i] == hFocus) k.d.unit = "focus";
         }
         presets(harmPresets(), 420, 300);
         finish();
@@ -81,6 +83,7 @@ public:
 protected:
     float lead = 0, voice[kVoices] = {};
     int key = -1, root = -1, qual = 0, src = sKey;
+    float focusHz = 0, focusDb = 0;
     float hLead[kHist] = {}, hVoice[kVoices][kHist] = {};
     int hpos = 0;
     float rollCentre = 57.f;
@@ -95,6 +98,8 @@ protected:
         else if (p == oChordRoot) root = (int)std::lround(v);
         else if (p == oChordQual) qual = (int)std::lround(v);
         else if (p == oSourceUsed) src = (int)std::lround(v);
+        else if (p == oFocusFreq) focusHz = v;
+        else if (p == oFocusDb) focusDb = v;
         const auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::milliseconds(25)) {
             last = now;
@@ -248,7 +253,13 @@ protected:
         static const char* const using_[] = { "", "Following the MIDI track", "Following the music track", "Using the key only" };
         const char* how = using_[src < 1 || src > 3 ? 3 : src];
         Surface::text(*this, lx, kSY + 156, how, 12, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
-        if (src == sKey && (int)std::lround(vals[hSource]) == sAuto)
+        const float fv = vals[hFocus];
+        if (std::fabs(fv) >= 2.f) {
+            if (fv > 0 && focusDb < -0.3f) std::snprintf(b, sizeof b, "Lead pops: %.1f dB at %.1f kHz", focusDb, focusHz / 1000.f);
+            else if (fv > 0) std::snprintf(b, sizeof b, "Lead pops: waiting for the lead");
+            else std::snprintf(b, sizeof b, "Blending to the lead's tone (up to %.1f dB)", std::fabs(focusDb));
+            Surface::text(*this, lx, kSY + 174, b, 11, T.accent, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        } else if (src == sKey && (int)std::lround(vals[hSource]) == sAuto)
             Surface::text(*this, lx, kSY + 174, "Send a music track to the sidechain", 10, withAlpha(T.inkSoft, 0.8f), false, ALIGN_LEFT | ALIGN_MIDDLE);
 
         // ---- pitch roll

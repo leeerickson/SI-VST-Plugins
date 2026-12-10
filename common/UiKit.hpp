@@ -142,6 +142,7 @@ inline std::string formatValue(const Desc& d, float v) {
     else if (u == "deg") std::snprintf(buf, sizeof buf, "%.0f\xC2\xB0", v);
     else if (u == "x")   std::snprintf(buf, sizeof buf, "%.2f", v);
     else if (u == "int") std::snprintf(buf, sizeof buf, "%.0f", v);
+    else if (u == "focus") { if (std::fabs(v) < 2.f) std::snprintf(buf, sizeof buf, "Neutral"); else std::snprintf(buf, sizeof buf, "%s %.0f", v > 0 ? "Pop" : "Blend", std::fabs(v)); }
     else if (u == "pan") { if (std::fabs(v) < 2.f) std::snprintf(buf, sizeof buf, "Centre"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "L" : "R", std::fabs(v)); }
     else if (u == "s")   std::snprintf(buf, sizeof buf, "%.0f s", v);
     else if (u == "sec") std::snprintf(buf, sizeof buf, v < 10.f ? "%.1f s" : "%.0f s", v);

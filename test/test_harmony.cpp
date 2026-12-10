@@ -264,6 +264,57 @@ int main() {
         check(sop > 1.08 && sop < 1.28, "Soprano voice: formants move up like a smaller voice (ratio)", sop);
     }
 
+    // ================================================================ Lead Focus EQ
+    {
+        auto bands = [&](const Buf& x, size_t from, double* out) {   // energy (dB) in the 8 Focus bands
+            for (int b = 0; b < FocusEq::kB; ++b) {
+                Biquad bp; bp.bandpass(FS, FocusEq::centre(b), 1.2); double e = 1e-20;
+                for (size_t i = 0; i < x.size(); ++i) { const float y = bp.process(x[i]); if (i >= from) e += y * y; }
+                out[b] = 10 * std::log10(e);
+            }
+        };
+        auto render = [&](float focusV, int type, Buf& harm) {
+            HarmonyEngine e; e.setSampleRate(FS);
+            e.setParam(hVoices, 3.f); e.setParam(hLeadLevel, -60.f); e.setParam(hVerb, 0.f); e.setParam(hThickness, 0.f);
+            e.setParam(hFocus, focusV);
+            for (int v = 0; v < 3; ++v) { e.setParam(vp(v, vfType), (float)type); e.setParam(vp(v, vfPan), 0.f); e.setParam(vp(v, vfOffset), 0.f); }
+            Buf a, b2; run(e, lead, nullptr, a, b2, &midi);
+            harm.assign(a.size(), 0.f); for (size_t i = 0; i < a.size(); ++i) harm[i] = 0.5f * (a[i] + b2[i]);
+            return e.focusGainDb(0);
+        };
+        const size_t from = (size_t)FS * 2;
+        Buf h0, hp, hb, leadOut(lead.size(), 0.f);
+        render(0.f, tAuto, h0); render(100.f, tAuto, hp);
+        double b0[8], bp[8];
+        bands(h0, from, b0); bands(hp, from, bp);
+        double deepest = 0; int at = -1;
+        for (int b = 4; b <= 6; ++b) if (b0[b] - bp[b] > deepest) { deepest = b0[b] - bp[b]; at = b; }
+        check(deepest > 3.5, "Lead Focus Pop: harmonies notched in the lead's presence band (dB)", deepest);
+        std::printf("    (deepest cut at %.0f Hz)\n", at >= 0 ? FocusEq::centre(at) : 0.f);
+        auto lowDb = [&](const Buf& x) {   // energy under 300 Hz, steep (4th order), so higher bands don't leak in
+            Biquad a1, a2; a1.lowpass(FS, 300.0, 0.7071); a2 = a1; double e = 1e-20;
+            for (size_t i = 0; i < x.size(); ++i) { const float y = a2.process(a1.process(x[i])); if (i >= from) e += y * y; }
+            return 10 * std::log10(e);
+        };
+        const double lowChange = lowDb(h0) - lowDb(hp);
+        check(std::fabs(lowChange) < 0.6, "...the low end of the harmonies is left alone (dB change under 300 Hz)", lowChange);
+        // Blend: harmonies sung as sopranos (brighter formants) are shaped back toward the lead's tone
+        Buf s0, sb; render(0.f, tSoprano, s0); render(-100.f, tSoprano, sb);
+        const size_t L = (size_t)HarmonyEngine().latency();
+        for (size_t i = L; i < lead.size(); ++i) leadOut[i] = lead[i - L];
+        double bl[8], bs0[8], bsb[8];
+        bands(leadOut, from, bl); bands(s0, from, bs0); bands(sb, from, bsb);
+        auto mismatch = [&](const double* h) {   // RMS of the per-band tone difference, levels aligned
+            double ml = 0, mh = 0; for (int b = 1; b <= 6; ++b) { ml += bl[b]; mh += h[b]; } ml /= 6; mh /= 6;
+            double s2 = 0; for (int b = 1; b <= 6; ++b) { const double d = (bl[b] - ml) - (h[b] - mh); s2 += d * d; } return std::sqrt(s2 / 6);
+        };
+        const double before = mismatch(bs0), after = mismatch(bsb);
+        std::printf("    (tone mismatch to the lead: %.2f dB before, %.2f dB with Blend)\n", before, after);
+        check(after < 0.7 * before, "Lead Focus Blend: harmonies' tone moves toward the lead's (mismatch ratio)", after / before);
+        Buf z; const float g0 = render(0.f, tAuto, z);
+        check(g0 == 0.f, "Lead Focus at 0: the EQ stays out of the way (dB)", g0);
+    }
+
     // ================================================================ chords from a music track
     {
         const std::vector<std::pair<int, int>> song = { {60, qMaj}, {57, qMin}, {53, qMaj}, {55, qMaj}, {60, qMaj}, {57, qMin}, {53, qMaj}, {55, qMaj},

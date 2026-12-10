@@ -260,6 +260,11 @@ In Adobe Audition (no MIDI tracks), use the music track: add SI Harmony to the v
 
 **Vibrato:** at 100% the harmonies move with the lead's vibrato. Turn it down and they hold steady notes under it, as choir and barbershop backing singers do. They still follow the lead's intonation and slides.
 
+**Lead Focus** is an EQ on the harmonies that listens to the lead:
+- Toward **Pop**, it notches the harmonies where the lead's words live (1.8 to 4.6 kHz), at the band where they clash most. It digs in while the lead sings and lets go in its gaps, with a gentle presence dip on top, so the lead stands out without turning the stack down. The screen shows the cut, for example "Lead pops: −4.3 dB at 1.8 kHz".
+- Toward **Blend**, it matches the harmonies' tone to the lead's across eight bands (up to ±6 dB), undoing the brightness or darkness that voice changes and thickening add, so the stack and the lead sound like one group.
+- At Neutral it's off. Tested: Pop cuts the harmonies 4.5 dB in the clash band while leaving everything under 300 Hz within 0.4 dB, and Blend halves the tone difference between soprano harmonies and the lead.
+
 **The whole stack:** **Thickness** adds unison copies of every voice, from a small group to a huge choir. **Soften** rolls off the high end of the harmonies so they sit behind the lead. **Blend verb** puts the harmonies (not the lead) in a Mid Verb space. **Harmonies** and **Lead** set the mix; turn the lead down to print a harmony-only track.
 
 How it works: it tracks the lead's pitch, and a harmony note is chosen from the chord (or, on passing notes, a diatonic step in the key). No two voices land on the same note, and none sits a step away from the lead. Each voice is resynthesised one vocal cycle at a time (PSOLA), so it keeps the lead's timing, vibrato, slides and vowels. Consonants pass through softer. The plugin looks 0.3 s ahead so it knows each chord before the harmony needs it. That latency is reported to your host, so everything stays lined up. It uses about 3% of one CPU core.
