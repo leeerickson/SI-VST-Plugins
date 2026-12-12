@@ -835,7 +835,7 @@ private:
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
              kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
-             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender };
+             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender, kGlyphMeter };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -1005,6 +1005,18 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             const float a = ang[i] * 0.0174533f;
             g.beginPath(); g.circle(cx + std::sin(a) * s * 0.44f, cy - std::cos(a) * s * 0.40f, s * 0.085f); g.fill();
         }
+        break; }
+    case kGlyphMeter: {   // a meter scale with its needle leaning toward the target mark
+        const float py = cy + s * 0.30f, R = s * 0.56f;
+        g.lineCap(NanoVG::ROUND);
+        g.beginPath(); g.arc(cx, py, R, -2.55f, -0.59f, NanoVG::CW);
+        g.strokeColor(withAlpha(c, 0.55f)); g.strokeWidth(s * 0.09f); g.stroke();
+        g.beginPath(); g.arc(cx, py, R, -1.05f, -0.59f, NanoVG::CW);   // the target zone
+        g.strokeColor(c); g.strokeWidth(s * 0.09f); g.stroke();
+        const float a = -1.02f;
+        g.beginPath(); g.moveTo(cx, py); g.lineTo(cx + std::cos(a) * R * 0.92f, py + std::sin(a) * R * 0.92f);
+        g.strokeWidth(s * 0.075f); g.stroke();
+        g.beginPath(); g.circle(cx, py, s * 0.10f); g.fillColor(c); g.fill();
         break; }
     }
 }

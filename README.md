@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Seventeen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Eighteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -234,6 +234,22 @@ A transparent brickwall limiter for the very end of the chain. **Nothing passes 
 
 Tested against an independent 16× oversampled meter: driven up to 16 dB into the ceiling, the true peak stays at least 0.05 dB under it. That includes a test tone whose real peak is 3 dB above its samples.
 
+## SI Meter
+
+![SI Meter](docs/screenshots/si-meter.png)
+
+A loudness meter for checking a mix, a podcast or a stream before it goes out. Put it **last**, after SI Limiter. The audio passes through untouched.
+
+- **Check against** (header) picks what you're delivering to, and the meter tells you whether you hit it: **Streaming** (-14 LUFS, Spotify, YouTube and Tidal), **Apple Music** (-16), **Podcast** (-16), **EBU R128** (-23, European TV and radio, ±0.5 LU), **US A/85** (-24 LKFS, US TV, ±2 dB, peaks under -2 dBTP), **Live Event** (-18) or **Custom** (your own target and ceiling, with the two knobs).
+- **Integrated** is the loudness of everything since you started: the number delivery specs ask for. The verdict underneath says *On target*, how many LU too loud or quiet, or *Peaks over* if the true peak went past the ceiling.
+- **Short-term** (3 s), **Momentary** (400 ms), **Loudness range** (how far apart the quiet and loud parts are, in LU) and **True peak max** (with the peaks between samples, like SI Limiter).
+- **The screen** scrolls the last two minutes of short-term and momentary loudness against the target band.
+- **Spectrum** in 1/3 octaves, and **Stereo correlation**: +1 is mono, around 0 is very wide, and below 0 means parts of the mix cancel when played in mono.
+- **Players will turn it** shows what YouTube, Spotify and Apple Music do to your track when they normalise it. YouTube only turns loud tracks down. Spotify and Apple Music also turn quiet ones up, but only as far as the peaks allow.
+- **Restart on play** (on by default) starts the integrated reading over whenever your DAW starts playing. In OBS, or to start over by hand, click **Reset**.
+
+It measures the standard way (ITU-R BS.1770-4 and EBU R128: K-weighting, gated integrated loudness, and loudness range per EBU Tech 3342). Tested with the EBU's own test signals: Tech 3341 cases 1 to 4 read within 0.04 LU of -23 LUFS and Tech 3342 cases 1 to 4 give the exact loudness range, at 44.1, 48 and 96 kHz.
+
 ## SI Harmony
 
 ![SI Harmony](docs/screenshots/si-harmony.png)
@@ -315,6 +331,6 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose, SI Meter amber to cyan). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
 
 Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer and a zip. That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).
