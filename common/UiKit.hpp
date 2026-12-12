@@ -835,7 +835,7 @@ private:
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
              kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
-             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender, kGlyphMeter, kGlyphTalkover };
+             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender, kGlyphMeter, kGlyphTalkover, kGlyphTune };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -966,6 +966,22 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             if (k == 0) g.moveTo(x, y); else g.lineTo(x, y);
         }
         g.strokeWidth(s * 0.08f); g.stroke();
+        break; }
+    case kGlyphTune: {    // a wavering pitch line that settles onto a note: pitch correction
+        g.beginPath();
+        const float x0 = cx - s * 0.46f, xm = cx + s * 0.02f, y0 = cy + s * 0.06f;
+        g.moveTo(x0, y0);
+        for (int k = 1; k <= 24; ++k) {
+            const float u = k / 24.f, x = x0 + (xm - x0) * u;
+            g.lineTo(x, y0 + s * 0.20f * (1.f - u) * std::sin(u * 3.f * 6.2832f));
+        }
+        g.lineTo(cx + s * 0.30f, y0);
+        g.strokeColor(c); g.strokeWidth(s * 0.075f); g.stroke();
+        g.save(); g.translate(cx + s * 0.32f, y0); g.rotate(-0.40f);
+        g.beginPath(); g.ellipse(0, 0, s * 0.13f, s * 0.092f); g.fillColor(c); g.fill(); g.restore();
+        g.beginPath(); g.moveTo(cx + s * 0.43f, y0 - s * 0.02f); g.lineTo(cx + s * 0.43f, cy - s * 0.42f);
+        g.strokeWidth(s * 0.06f); g.stroke();
+        g.fillColor(c);
         break; }
     case kGlyphSender: {  // a small chord with waves going out to the right: it broadcasts what it hears
         const float hx = cx - s * 0.22f;

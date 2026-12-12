@@ -35,6 +35,7 @@ plugins: dgl
 	$(MAKE) all -C plugins/Limiter
 	$(MAKE) all -C plugins/Meter
 	$(MAKE) all -C plugins/Harmony
+	$(MAKE) all -C plugins/Tune
 	$(MAKE) all -C plugins/ChordSender
 	$(MAKE) all -C plugins/Talkover
 
@@ -51,6 +52,7 @@ test:
 	$(CXX) -O2 -std=c++11 -o bin-test-loudness test/test_loudness.cpp && ./bin-test-loudness
 	$(CXX) -O2 -std=c++11 -o bin-test-meter test/test_meter.cpp && ./bin-test-meter
 	$(CXX) -O2 -std=c++11 -o bin-test-harmony test/test_harmony.cpp && ./bin-test-harmony
+	$(CXX) -O2 -std=c++11 -o bin-test-tune test/test_tune.cpp && ./bin-test-tune
 	$(CXX) -O2 -std=c++11 -o bin-test-mono test/test_mono.cpp && ./bin-test-mono
 	$(CXX) -O2 -std=c++11 -o bin-test-chordbus test/test_chordbus.cpp -lrt && ./bin-test-chordbus
 	$(CXX) -O2 -std=c++11 -o bin-test-talkover test/test_talkover.cpp -lrt && ./bin-test-talkover
@@ -82,6 +84,7 @@ clean:
 	$(MAKE) clean -C plugins/Limiter
 	$(MAKE) clean -C plugins/Meter
 	$(MAKE) clean -C plugins/Harmony
+	$(MAKE) clean -C plugins/Tune
 	$(MAKE) clean -C plugins/ChordSender
 	$(MAKE) clean -C plugins/Talkover
 	rm -rf bin build build-test bin-test-*

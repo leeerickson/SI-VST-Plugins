@@ -22,7 +22,7 @@ Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy file
 - **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
 - **Click-free bypass:** the host's bypass button fades over 20 ms and stays in time with the plugin's latency, so bypassing never causes a comb-filter blip.
 - **Mono tracks:** the stereo plugins load on mono tracks as well as stereo (VST3).
-- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, SI Harmony, and SI Flanger in Through-zero mode), so tracks stay lined up.
+- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, SI Harmony, SI Tune, and SI Flanger in Through-zero mode), so tracks stay lined up.
 
 ## Audio Fixer
 
@@ -326,11 +326,29 @@ How it works: it tracks the lead's pitch, and a harmony note is chosen from the 
 
 It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
 
+## SI Tune
+
+![SI Tune](docs/screenshots/si-tune.png)
+
+Pitch correction for a vocal. It hears the note you're singing, picks the note you meant, and moves you onto it, from barely-there to the hard, stepped effect.
+
+- **Key** (Auto, or C to B) and **Scale** (Chromatic, Major, Minor, Major and Minor Pentatonic, Blues, Harmonic Minor, or Custom). Auto takes the key from the music track when there is one, otherwise from the notes you've sung so far (it needs a couple of seconds of singing). Pick a minor-type scale with Auto and it uses the relative minor of a major key it hears, and the other way round.
+- **Tune to:** **Key & Scale**; **MIDI Notes** (hold notes on a MIDI track routed to SI Tune and the voice goes to them; between them it uses the key); or **Chords** from a music track on the sidechain or from an **SI Chord Sender** chosen in **Chords from**: a chord tone wins whenever you're within a semitone of one, the key's scale otherwise.
+- **Keyboard:** lights the notes it tunes to right now and outlines the one it's aiming for. Click a key to make your own set (it switches to Custom, starting from the notes that were lit).
+- **Speed:** how fast it pulls you onto the note. 0 ms snaps straight there (the robotic, stepped sound); 20 to 60 ms is tight but natural; 100 ms and up lets slides and note starts through.
+- **Amount:** how far it pulls (100% = right on the note). **Keep Vibrato:** at 100% only the centre of each note is moved, so your vibrato stays; at 0% the pitch is held flat on the note. **Mix:** blends in the untouched voice.
+- **Screen:** the last six seconds of your pitch (thin line) and the tuned pitch (bright line) over lanes for the allowed notes, the note it's aiming for, how many cents it's pulling, the key in use and the chord it hears.
+- **Presets:** Natural, Gentle Touch-up, Tight Pop, Backing Vocals, Live Stream Singer, Hard Tune (effect) and Subtle Blend. Presets change the feel only, never your key, scale, notes or routing.
+
+How it works: the same pitch tracker as SI Harmony (YIN), then the voice is rebuilt one vocal cycle at a time (PSOLA) at the new pitch. Formants stay put, so the voice keeps its size, and stereo vocals stay stereo. S, T and breath sounds pass through untouched. It looks 55 ms ahead, reported to your host so tracks stay lined up; that's fine for mixing and streams with the delay compensated, but too much to monitor through while singing. It uses about 1% of one CPU core, a little more while it listens to music for chords.
+
+Tests (`make test`): notes 30 to 40 cents off land within 0.1 cent at 44.1, 48 and 96 kHz; Amount 50% does half; F# in C major goes to G and a Custom set to its note; a new note is reached within 45 ms; vibrato is kept (100%) or flattened (0%); MIDI and chord following pick the right notes; Auto finds an A minor tune from the voice and G major from music; noise and Mix 0% pass bit-exact.
+
 ## SI Chord Sender
 
 ![SI Chord Sender](docs/screenshots/si-chord-sender.png)
 
-The partner to SI Harmony and SI Talkover. Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony. For SI Talkover, put it on your mic and choose **Mic**, **Host**, **Guest** or **Voice**.
+The partner to SI Harmony, SI Talkover and SI Tune (Chords). Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony. For SI Talkover, put it on your mic and choose **Mic**, **Host**, **Guest** or **Voice**.
 
 - The audio passes through untouched, with no latency.
 - It shows the chord and key it hears on its track, the track level, and a green light when an SI Harmony is listening.
@@ -371,6 +389,6 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose, SI Meter amber to cyan, SI Talkover periwinkle to pink). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose, SI Meter amber to cyan, SI Talkover periwinkle to pink, SI Tune turquoise to coral). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
 
 Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer and a zip. That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).

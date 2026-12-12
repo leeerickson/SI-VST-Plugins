@@ -65,6 +65,7 @@ jobs:
           si_limiter|SI Limiter
           si_meter|SI Meter
           si_harmony|SI Harmony
+          si_tune|SI Tune
           si_chord_sender|SI Chord Sender
           si_talkover|SI Talkover
           si_chorus|SI Chorus
