@@ -16,7 +16,8 @@ static constexpr float kSX = 24, kSY = 80, kSW = DISTRHO_UI_DEFAULT_WIDTH - 48, 
 static std::vector<Preset> names() {
     static const char* const about[afx::bus::kLabels] = {
         "the song's music track", "everything but the vocals", "a piano part", "keyboards", "an acoustic guitar", "an electric guitar",
-        "the bass line", "a string section", "pads", "a synth part", "an organ", "the whole band", "any track", "any track", "any track", "any track" };
+        "the bass line", "a string section", "pads", "a synth part", "an organ", "the whole band", "any track", "any track", "any track", "any track",
+        "your mic, for SI Talkover", "the host's mic", "a guest's mic", "any voice" };
     std::vector<Preset> v;
     for (int i = 0; i < afx::bus::kLabels; ++i) v.push_back({ afx::bus::kLabelNames[i], about[i], { { csName, (float)i } } });
     return v;
@@ -54,8 +55,10 @@ protected:
         const Color live = status == 2 ? Color(120, 230, 160) : status == 1 ? Color(255, 200, 110) : Color(255, 120, 120);
         beginPath(); circle(kSX + 32, kSY + 34, 6); fillColor(live); fill();
         beginPath(); circle(kSX + 32, kSY + 34, 11); fillColor(withAlpha(live, 0.18f)); fill();
-        if (status == 2) std::snprintf(b, sizeof b, "SI Harmony is listening to \"%s\"", afx::bus::kLabelNames[nm]);
-        else if (status == 1) std::snprintf(b, sizeof b, "Sending as \"%s\": no SI Harmony listening yet", afx::bus::kLabelNames[nm]);
+        const bool voiceName = nm >= afx::bus::kMic;
+        const char* who = voiceName ? "SI Talkover" : "SI Harmony";
+        if (status == 2) std::snprintf(b, sizeof b, "%s is listening to \"%s\"", who, afx::bus::kLabelNames[nm]);
+        else if (status == 1) std::snprintf(b, sizeof b, "Sending as \"%s\": no %s listening yet", afx::bus::kLabelNames[nm], who);
         else std::snprintf(b, sizeof b, "Can't share audio on this computer");
         Surface::text(*this, kSX + 52, kSY + 34, b, 14, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
         // what it hears
@@ -74,7 +77,8 @@ protected:
         if (f > 0) { beginPath(); roundedRect(mx, my, mw * f, mh, 5); fillColor(withAlpha(T.accent, 0.85f)); fill(); }
         Surface::text(*this, mx, my + 26, "Track level", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         // how to use it
-        std::snprintf(b, sizeof b, "In SI Harmony, choose \"%s\" under Listen to. The audio here passes through untouched.", afx::bus::kLabelNames[nm]);
+        if (voiceName) std::snprintf(b, sizeof b, "In SI Talkover on the music, choose \"%s\" under Voice from. The audio here passes through untouched.", afx::bus::kLabelNames[nm]);
+        else std::snprintf(b, sizeof b, "In SI Harmony, choose \"%s\" under Listen to. The audio here passes through untouched.", afx::bus::kLabelNames[nm]);
         Surface::text(*this, kSX + 28, kSY + kSH - 30, b, 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::glass(*this, kSX, kSY, kSW, kSH);
     }

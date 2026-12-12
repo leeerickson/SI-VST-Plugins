@@ -71,7 +71,8 @@ static const char* const kPartNames[] = { "Auto", "Above", "Above 2", "Below", "
 static const char* const kTuningNames[] = { "Equal", "Ring (just)" };
 // "Listen to": off, or the name of an SI Chord Sender (same names as the sender offers)
 static const char* const kListenNames[] = { "Off", "Music", "Full Mix", "Piano", "Keys", "Acoustic Guitar", "Electric Guitar", "Bass",
-                                            "Strings", "Pads", "Synth", "Organ", "Band", "Track A", "Track B", "Track C", "Track D" };
+                                            "Strings", "Pads", "Synth", "Organ", "Band", "Track A", "Track B", "Track C", "Track D",
+                                            "Mic", "Host", "Guest", "Voice" };   // the voice names (1.10) are for SI Talkover
 static const char* const kTypeNames[] = { "Auto", "Soprano", "Alto", "Tenor", "Baritone", "Bass" };
 static const char* const kQualNames[] = { "", "m", "7", "m7", "dim" };
 
@@ -109,7 +110,7 @@ inline const FxParam& info(uint32_t i) {
         P[hTuning]     = { "Tuning",       "tuning",    "",   0.f,  1.f,  0.f, fxInt, kTuningNames, 2 };
         P[hVibrato]    = { "Vibrato",      "vibrato",   "%",  0.f, 100.f, 100.f, 0, nullptr, 0 };
         P[hFocus]      = { "Lead Focus",   "focus",     "",  -100.f, 100.f, 0.f, 0, nullptr, 0 };
-        P[hListen]     = { "Listen To",    "listen",    "",   0.f, 16.f, 0.f, fxInt, kListenNames, 17 };
+        P[hListen]     = { "Listen To",    "listen",    "",   0.f, 20.f, 0.f, fxInt, kListenNames, 21 };
         P[hSynth]      = { "Synth",        "synth",     "",   0.f, 1.f, 0.f, fxInt | fxBool, kSynthOnNames, 2 };
         {
             static char sn[kVoices][2][24], ss[kVoices][2][16];

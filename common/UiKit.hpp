@@ -835,7 +835,7 @@ private:
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
              kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
-             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender, kGlyphMeter };
+             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender, kGlyphMeter, kGlyphTalkover };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -1017,6 +1017,20 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
         g.beginPath(); g.moveTo(cx, py); g.lineTo(cx + std::cos(a) * R * 0.92f, py + std::sin(a) * R * 0.92f);
         g.strokeWidth(s * 0.075f); g.stroke();
         g.beginPath(); g.circle(cx, py, s * 0.10f); g.fillColor(c); g.fill();
+        break; }
+    case kGlyphTalkover: {   // a speech bubble on top, the music bars below stepping down under it
+        const float bx = cx - s * 0.30f, by = cy - s * 0.46f, bw = s * 0.60f, bh = s * 0.34f;
+        g.beginPath(); g.roundedRect(bx, by, bw, bh, s * 0.12f);
+        g.moveTo(bx + bw * 0.30f, by + bh - 1); g.lineTo(bx + bw * 0.22f, by + bh + s * 0.13f); g.lineTo(bx + bw * 0.52f, by + bh - 1);
+        g.fillColor(c); g.fill();
+        static const float hgt[5] = { 0.36f, 0.22f, 0.12f, 0.20f, 0.34f };
+        const float w = s * 0.13f, gap = s * 0.06f, x0 = cx - (5 * w + 4 * gap) * 0.5f, base = cy + s * 0.46f;
+        for (int i = 0; i < 5; ++i) {
+            const float hh = s * hgt[i];
+            g.beginPath(); g.roundedRect(x0 + i * (w + gap), base - hh, w, hh, w * 0.5f);
+            g.fillColor(withAlpha(c, i == 2 ? 0.55f : 0.9f)); g.fill();
+        }
+        g.fillColor(c);
         break; }
     }
 }

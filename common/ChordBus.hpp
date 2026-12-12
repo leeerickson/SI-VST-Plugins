@@ -1,4 +1,5 @@
-// The SI chord bus: how SI Chord Sender hands a track's audio to SI Harmony without any routing.
+// The SI chord bus: how SI Chord Sender hands a track's audio to SI Harmony (chords) and
+// SI Talkover (a voice to make room for) without any routing.
 //
 // A small block of named shared memory (per user session) holds 16 slots. A sender claims a slot,
 // labels it ("Piano", "Music"...) and writes its track's audio (mono) into the slot's ring, with a
@@ -39,11 +40,13 @@ static constexpr uint32_t kMagic = 0x53494342u;   // "SICB"
 static constexpr uint32_t kVersion = 1;
 static constexpr int kSlots = 16;
 static constexpr int kRing = 1 << 16;             // ~1.4 s at 48 kHz
-static constexpr int kLabels = 16;
+static constexpr int kLabels = 20;
 static const char* const kLabelNames[kLabels] = {
     "Music", "Full Mix", "Piano", "Keys", "Acoustic Guitar", "Electric Guitar", "Bass", "Strings",
-    "Pads", "Synth", "Organ", "Band", "Track A", "Track B", "Track C", "Track D"
+    "Pads", "Synth", "Organ", "Band", "Track A", "Track B", "Track C", "Track D",
+    "Mic", "Host", "Guest", "Voice"   // added in 1.10: voices for SI Talkover
 };
+static constexpr int kMic = 16;                   // the first voice name; SI Harmony lists only the ones before it
 static constexpr int64_t kAliveMs = 1500;         // a sender that wrote within this is live
 static constexpr int64_t kStaleMs = 30000;        // a claimed slot silent this long can be taken over
 

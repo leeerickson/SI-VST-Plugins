@@ -164,7 +164,7 @@ protected:
         for (int pass = 0; pass < 2; ++pass)   // live senders first
             for (int i = 0; i < n; ++i) {
                 const int lb = info[i].label;
-                if (seen[lb] || info[i].alive != (pass == 0)) continue;
+                if (lb >= afx::bus::kMic || seen[lb] || info[i].alive != (pass == 0)) continue;   // voices are for SI Talkover
                 seen[lb] = true;
                 listen.list.push_back({ kListenNames[lb + 1], info[i].alive ? "SI Chord Sender, live" : "SI Chord Sender, no audio", {} });
                 listenVals.push_back(lb + 1);
