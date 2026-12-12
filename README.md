@@ -122,18 +122,22 @@ Under the hood: pre-delay, then the band filter, input diffusion, an 8-line feed
 
 ## Voice Studio
 
-A complete vocal chain in one plugin. The interface is the chain itself: eight stages in signal order, each with its knob and a live readout. A stage at zero is bypassed and goes dim.
+A complete vocal chain in one plugin. The interface is the chain itself: nine stages in signal order, each with its knob and a live readout. A stage at zero is bypassed and goes dim.
 
 1. **Clean:** removes hiss, fans, hum and room noise with RNNoise (a small neural-network noise suppressor), then gates what is left between words. The same knob also turns on a rumble cut (90 Hz) and a pop control that ducks the low end when a "p" or "b" hits. The tile shows how much noise is coming off and lights a voice lamp when it hears speech.
-2. **De-ess:** softens sharp S and T sounds.
-3. **Compress:** one knob for smooth vocal leveling with automatic make-up gain.
-4. **Warmth:** gentle tube-style saturation.
-5. **Tone:** Body (low shelf), Presence (4 kHz) and Air (11 kHz shelf), each +/-6 dB.
-6. **Width:** turns a mono voice into stereo with two moving short delays added as side signal only, so the mono sum stays identical.
-7. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
-8. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
+2. **Polish:** three knobs for the clean-up an editor usually does by hand. It uses the 10 ms Voice Studio already runs behind as look-ahead, so it acts before the sound plays.
+   - **Mouth** finds lip smacks and mouth clicks (short, broadband bursts that stand well above the voice's own highs and then fall straight back) and takes the highs off for just those few milliseconds. Long S sounds and words starting from silence are left alone. The tile counts the clicks it has fixed.
+   - **Breath** spots the breaths between phrases (noisy, unvoiced and well below the speech level) and turns them down, up to 20 dB at 100%, with quick, smooth fades.
+   - **Ride** slowly rides the voice level towards a steady -20 dB before the compressor, up to 12 dB either way, so quiet and loud passages come in even. It holds its gain through pauses and breaths, so room tone isn't pulled up.
+3. **De-ess:** softens sharp S and T sounds.
+4. **Compress:** one knob for smooth vocal leveling with automatic make-up gain.
+5. **Warmth:** gentle tube-style saturation.
+6. **Tone:** Body (low shelf), Presence (4 kHz) and Air (11 kHz shelf), each +/-6 dB.
+7. **Width:** turns a mono voice into stereo with two moving short delays added as side signal only, so the mono sum stays identical.
+8. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
+9. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
 
-**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Gentle Polish, Singer: Pop Lead, Singer: Ballad, AI Vocal and AI Backing Vocals (for vocals from Suno, Higgsfield and similar: they tame the harsh 7 kHz shimmer and add life only where it's missing), Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything.
+**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Edit-Ready Voice-Over (clicks out, breaths down, level ridden), Gentle Polish, Singer: Pop Lead, Singer: Ballad, AI Vocal and AI Backing Vocals (for vocals from Suno, Higgsfield and similar: they tame the harsh 7 kHz shimmer and add life only where it's missing), Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything. Sessions saved before Polish existed load with it off.
 
 **Detailed** view adds Low Cut, the S frequency, compressor Attack/Release, reverb Length/Pre-delay, **Auto Air** and the output Ceiling.
 

@@ -35,6 +35,28 @@ static double corr(const std::vector<float>& a, const std::vector<float>& b, siz
     return ab / std::sqrt(aa * bb + 1e-20);
 }
 
+// a talking voice for the Polish tests: a 130 Hz buzz through two formants (voiced, no noise)
+static std::vector<float> buzz(size_t n, double amp, uint32_t seed = 1) {
+    std::vector<float> v(n); Biquad f1, f2; f1.bandpass(FS, 700, 3); f2.bandpass(FS, 1900, 4);
+    double ph = 0;
+    for (size_t i = 0; i < n; ++i) {
+        ph += 130.0 / FS; if (ph >= 1) ph -= 1;
+        const float saw = (float)(2 * ph - 1);
+        const float in = std::min(1.f, (float)(i / (0.02 * FS)));   // a real voice starts over ~20 ms
+        v[i] = (float)amp * in * (2.5f * f1.process(saw) + 2.0f * f2.process(saw));
+    }
+    (void)seed; return v;
+}
+static double hfDb(const std::vector<float>& x, size_t a, size_t b) {   // energy above 3 kHz
+    Biquad h1, h2; h1.highpass(FS, 3000, kSqrtHalf); h2.highpass(FS, 3000, kSqrtHalf);
+    double s = 0; for (size_t i = 0; i < b && i < x.size(); ++i) { const float y = h2.process(h1.process(x[i])); if (i >= a) s += (double)y * y; }
+    return 10 * std::log10(s / (b - a) + 1e-20);
+}
+static void scaleRms(std::vector<float>& x, double db) {
+    const double now = rmsDb(x, 0, x.size()); const float g = (float)std::pow(10.0, (db - now) / 20.0);
+    for (auto& v : x) v *= g;
+}
+
 int main() {
     const size_t N = (size_t)FS * 2;
     const int lat = VoiceStudioEngine::kLatency;
@@ -171,6 +193,86 @@ int main() {
         std::vector<float> x = sine(150, 0.5, N); std::vector<float> oL, oR; run(e, x, x, oL, oR);
         bool ok = true; for (float v : oL) if (!std::isfinite(v)) ok = false;
         check(ok, "full chain stays finite", 0);
+    }
+
+    // ---- Polish (1.10) ----
+    // Mouth: short clicks over a voice lose their highs; the voice and a long S sound don't
+    {
+        const size_t n = (size_t)FS * 3;
+        auto v = buzz(n, 0.08);
+        std::vector<float> x = v;
+        std::mt19937 rng(5); std::uniform_real_distribution<float> ud(-1.f, 1.f);
+        std::vector<size_t> at;
+        for (size_t c = (size_t)(0.3 * FS); c + 200 < (size_t)(2.2 * FS); c += (size_t)(0.27 * FS)) {
+            at.push_back(c);
+            for (int k = 0; k < 24; ++k) x[c + k] += 0.35f * ud(rng) * (1.f - k / 24.f);   // a 0.5 ms lip smack
+        }
+        const size_t s0 = (size_t)(2.4 * FS), s1 = s0 + (size_t)(0.12 * FS);                 // a 120 ms "s"
+        Biquad sh; sh.highpass(FS, 5000, kSqrtHalf);
+        for (size_t i = s0; i < s1; ++i) x[i] += 0.12f * sh.process(ud(rng));
+        VoiceStudioEngine off, on; off.setSampleRate(FS); on.setSampleRate(FS); off.setParam(vCeiling, 0.f); on.setParam(vCeiling, 0.f);
+        on.setParam(vMouth, 100.f);
+        std::vector<float> a, b, oL, oR; run(off, x, x, a, oR); run(on, x, x, b, oL);
+        double worst = 99;
+        for (size_t c : at) worst = std::min(worst, hfDb(a, c + lat, c + lat + 48) - hfDb(b, c + lat, c + lat + 48));
+        check(worst > 10.0, "Mouth 100%: every click's highs drop by at least (dB)", worst);
+        check(std::fabs(on.mClicks - (float)at.size()) <= 1.f, "Mouth counts the clicks it removed", on.mClicks);
+        const double voiceHf = hfDb(a, at[2] + lat + 3000, at[2] + lat + 9000) - hfDb(b, at[2] + lat + 3000, at[2] + lat + 9000);
+        check(std::fabs(voiceHf) < 0.5, "...the voice between clicks is untouched (dB)", voiceHf);
+        const double sDb = hfDb(a, s0 + lat + 960, s1 + lat) - hfDb(b, s0 + lat + 960, s1 + lat);
+        check(std::fabs(sDb) < 1.0, "...a long S sound is not mistaken for a click (dB)", sDb);
+    }
+    // Breath: a breath between phrases drops; the phrases don't
+    {
+        const size_t ph = (size_t)FS, br = (size_t)(0.4 * FS), n = ph * 2 + br;
+        auto x = buzz(n, 0.1);
+        std::mt19937 rng(9); std::normal_distribution<float> nd(0.f, 1.f);
+        Biquad b1, b2; b1.highpass(FS, 500, kSqrtHalf); b2.lowpass(FS, 3000, kSqrtHalf);
+        const double vDb = rmsDb(x, 0, ph);
+        std::vector<float> breathN(br);
+        for (size_t i = 0; i < br; ++i) breathN[i] = b2.process(b1.process(nd(rng))) * (float)std::sin(kPi * i / br);
+        scaleRms(breathN, vDb - 22.0);
+        for (size_t i = 0; i < br; ++i) x[ph + i] = breathN[i];
+        VoiceStudioEngine off, on; off.setSampleRate(FS); on.setSampleRate(FS); off.setParam(vCeiling, 0.f); on.setParam(vCeiling, 0.f);
+        on.setParam(vBreath, 100.f);
+        std::vector<float> a, b, oR; run(off, x, x, a, oR); run(on, x, x, b, oR);
+        const size_t m0 = ph + lat + br / 4, m1 = ph + lat + br * 3 / 4;
+        const double brDrop = rmsDb(a, m0, m1) - rmsDb(b, m0, m1);
+        check(brDrop > 12.0, "Breath 100%: the breath between phrases drops (dB)", brDrop);
+        const double v1 = rmsDb(a, lat + 4800, ph) - rmsDb(b, lat + 4800, ph);
+        const double v2 = rmsDb(a, ph + br + lat + 2400, n) - rmsDb(b, ph + br + lat + 2400, n);
+        check(std::fabs(v1) < 0.5 && std::fabs(v2) < 0.5, "...the phrases either side are untouched (worst dB)", std::max(std::fabs(v1), std::fabs(v2)));
+        check(on.mBreathGR >= 0.f, "breath meter reads", on.mBreathGR);
+    }
+    // Ride: a quiet passage and a loud one both come out near -20 dB; pauses don't get pumped up
+    {
+        const size_t sec = (size_t)FS, n = sec * 8;
+        auto q = buzz(sec * 3, 1.0); scaleRms(q, -32.0);
+        auto l = buzz(sec * 3, 1.0); scaleRms(l, -12.0);
+        std::vector<float> x(n, 0.f);
+        for (size_t i = 0; i < sec * 3; ++i) { x[i] = q[i]; x[sec * 3 + i] = l[i]; }
+        std::mt19937 rng(2); std::normal_distribution<float> nd(0.f, 0.0005f);
+        for (size_t i = sec * 6; i < n; ++i) x[i] = nd(rng);   // two seconds of room tone after
+        VoiceStudioEngine e; e.setSampleRate(FS); e.setParam(vCeiling, 0.f); e.setParam(vRide, 100.f);
+        std::vector<float> o, oR; run(e, x, x, o, oR);
+        const double qOut = rmsDb(o, sec * 2 + lat, sec * 3), lOut = rmsDb(o, sec * 5 + lat, sec * 6);
+        check(std::fabs(qOut + 20.0) < 2.0, "Ride 100%: a -32 dB passage comes out near -20 (dB)", qOut);
+        check(std::fabs(lOut + 20.0) < 2.0, "...and a -12 dB passage too (dB)", lOut);
+        const double room = rmsDb(o, sec * 7, n) - rmsDb(x, sec * 7 - lat, n - lat);
+        check(room < -6.0, "...room tone after it isn't boosted (holds the last gain, dB)", room);
+        VoiceStudioEngine h; h.setSampleRate(FS); h.setParam(vCeiling, 0.f); h.setParam(vRide, 50.f);
+        run(h, x, x, o, oR);
+        const double qHalf = rmsDb(o, sec * 2 + lat, sec * 3);
+        check(std::fabs(qHalf + 26.0) < 2.0, "Ride 50% makes half the correction (dB)", qHalf);
+    }
+    // all three at once on noise stay finite, and at 0% they change nothing (test 1 covers zero)
+    {
+        VoiceStudioEngine e; e.setSampleRate(96000.0); e.setParam(vMouth, 100.f); e.setParam(vBreath, 100.f); e.setParam(vRide, 100.f);
+        std::mt19937 rng(4); std::normal_distribution<float> nd(0.f, 0.2f);
+        std::vector<float> x(96000); for (auto& v : x) v = nd(rng);
+        std::vector<float> oL, oR; run(e, x, x, oL, oR);
+        bool ok = true; for (float v : oL) ok = ok && std::isfinite(v);
+        check(ok, "Polish at 96 kHz stays finite", 0);
     }
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
     return failures ? 1 : 0;
