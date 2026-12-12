@@ -51,6 +51,7 @@ Name: "plug\si_leveler"; Description: "SI Leveler  -  Every song and clip at the
 Name: "plug\si_limiter"; Description: "SI Limiter  -  True-peak safety limiter"; Types: full custom
 Name: "plug\si_harmony"; Description: "SI Harmony  -  Natural backing-vocal harmonies from your lead vocal"; Types: full custom
 Name: "plug\si_chord_sender"; Description: "SI Chord Sender  -  Lets SI Harmony follow any track, no routing"; Types: full custom
+Name: "plug\si_talkover"; Description: "SI Talkover  -  Makes room in the music for your voice, only where it needs it"; Types: full custom
 Name: "plug\si_chorus"; Description: "SI Chorus  -  Chorus"; Types: full custom
 Name: "plug\si_flanger"; Description: "SI Flanger  -  Flanger with through-zero mode"; Types: full custom
 Name: "plug\si_delay"; Description: "SI Delay  -  Delay"; Types: full custom
@@ -92,6 +93,9 @@ Source: "{#Src}\CLAP\si_harmony.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdio
 Source: "{#Src}\VST3\si_chord_sender.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_chord_sender.vst3"; Components: plug\si_chord_sender and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Src}\VST2\SI Chord Sender.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_chord_sender and fmt\vst2; Flags: ignoreversion
 Source: "{#Src}\CLAP\si_chord_sender.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_chord_sender and fmt\clap; Flags: ignoreversion
+Source: "{#Src}\VST3\si_talkover.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_talkover.vst3"; Components: plug\si_talkover and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Src}\VST2\SI Talkover.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_talkover and fmt\vst2; Flags: ignoreversion
+Source: "{#Src}\CLAP\si_talkover.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_talkover and fmt\clap; Flags: ignoreversion
 Source: "{#Src}\VST3\si_chorus.vst3\*"; DestDir: "{commoncf64}\VST3\StreamingIdiot\si_chorus.vst3"; Components: plug\si_chorus and fmt\vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Src}\VST2\SI Chorus.dll"; DestDir: "{commonpf64}\VSTPlugins"; Components: plug\si_chorus and fmt\vst2; Flags: ignoreversion
 Source: "{#Src}\CLAP\si_chorus.clap"; DestDir: "{commoncf64}\CLAP\StreamingIdiot"; Components: plug\si_chorus and fmt\clap; Flags: ignoreversion

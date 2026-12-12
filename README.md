@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Seventeen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Eighteen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -298,11 +298,35 @@ It sounds like a good studio harmonizer, not like separate singers: every voice 
 
 ![SI Chord Sender](docs/screenshots/si-chord-sender.png)
 
-The partner to SI Harmony. Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony.
+The partner to SI Harmony and SI Talkover. Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony. For SI Talkover, put it on your mic and choose **Mic**, **Host**, **Guest** or **Voice**.
 
 - The audio passes through untouched, with no latency.
 - It shows the chord and key it hears on its track, the track level, and a green light when an SI Harmony is listening.
 - It shares the track over the computer's shared memory, so it works across tracks, buses and even plugin sandboxes on the same computer. If two senders use the same name, SI Harmony follows the first one.
+
+## SI Talkover
+
+![SI Talkover](docs/screenshots/si-talkover.png)
+
+Keeps every word clear over a music bed without turning the music down. Put it on the **music**. While someone talks, it cuts the music only in the frequency bands where the voice is, by just enough to keep the words on top. The beat, the bass and the cymbals carry on, and the music comes back as soon as the talking stops.
+
+**Where the voice comes from (Voice from):**
+- **An SI Chord Sender on the mic (no routing, works in OBS):** add SI Chord Sender to your mic (in OBS: right-click the mic source, then Filters, then VST 2.x Plug-in) and set its **Send as** to **Mic** (or Host, Guest, Voice). Then pick that name in SI Talkover's **Voice from**. The screen says *Hearing "Mic"* when it's connected. Two hosts? Give each mic its own name and use one SI Talkover per music source.
+- **Sidechain:** in a DAW, route the voice track to SI Talkover's sidechain input and pick **Sidechain**.
+
+**The controls:**
+- **Amount:** the most it will cut any band (9 dB by default).
+- **Clarity:** how far the voice should sit above the music in each band. More is clearer, less keeps more of the music.
+- **Duck:** an extra drop of the whole music bed while talking, like a classic radio ducker. Set Amount to 0 and Duck to 10–12 dB for exactly that.
+- **Voice above:** how loud the mic must be to count as talking, so room noise and keyboard clicks don't trigger it.
+- **Attack** and **Release:** how fast the music steps back when you start talking, and how slowly it comes back.
+- **Hear removed:** plays only what Talkover takes out of the music.
+
+**The screen:** six bands of the music from 200 Hz to 6.4 kHz, with the voice's level in each as a line, and the bite taken out for it in red. On the right: whether someone is talking, where the voice comes from, and the last ten seconds of how far the music stepped back.
+
+**Presets:** Podcast Music Bed, Livestream Music, Video Voice-over, Gentle, Strong, Event Announcer, Radio DJ Duck and Start Fresh. Presets leave Voice from alone. No latency.
+
+Tested: with a voice and music at similar levels, the music's 800 Hz and 1.6 kHz bands drop 8–9 dB while talking and the bass under 100 Hz stays within 0.3 dB. With the voice already 25 dB over the music it cuts under 0.1 dB, and two seconds after the talking stops it's back within 0.2 dB.
 
 ## Building
 
@@ -315,6 +339,6 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose, SI Talkover periwinkle to pink). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
 
 Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer and a zip. That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).
