@@ -37,12 +37,16 @@ struct Spot {
     int   polarity[2] = {1, 1};
     float thdPct[2] = {0, 0};
     float snrDb[2] = {0, 0};
+    sweep::Mode modes[2][sweep::kMaxModes];   // bass resonances that ring on (newer measurements only)
+    int nModes[2] = {0, 0};
 };
 
 inline Spot spotFrom(const sweep::Result& r)
 {
     Spot s;
     for (int c = 0; c < 2; ++c) {
+        s.nModes[c] = std::min(r.ch[c].nModes, sweep::kMaxModes);
+        for (int k = 0; k < s.nModes[c]; ++k) s.modes[c][k] = r.ch[c].modes[k];
         std::memcpy(s.db[c], r.ch[c].db, sizeof(s.db[c]));
         s.arrivalMs[c] = (float)r.ch[c].arrivalMs; s.polarity[c] = r.ch[c].polarity;
         s.thdPct[c] = r.ch[c].thdPct; s.snrDb[c] = std::min(r.ch[c].snrDb, r.ch[c].snrBassDb);
@@ -66,6 +70,7 @@ struct Settings {
     int target = kTargetFlat;
     float bassShelfDb = 0;        // extra bass on top of the target
     bool align = true;
+    float decay = 0;              // Bass decay, 0..1: how far ringing bass notes are shortened
 };
 
 // ---------------------------------------------------------------- target
@@ -133,6 +138,61 @@ inline double meanIn(const float* v, double lo, double hi)
 // ---------------------------------------------------------------- the analysis
 struct Skipped { float f, depthDb; int ch; };
 
+// ---------------------------------------------------------------- bass decay (modal equalization)
+// A room mode is a resonance: a pair of poles close to the unit circle, which is why a boomy note
+// keeps sounding after it stops. Its frequency and decay time are properties of the room, the
+// same at every seat (only how loud it is changes), so one filter fixes it across the listening
+// area. The filter puts zeros exactly on the mode's poles, cancelling the slow ringing, and new
+// poles at the same frequency with a shorter decay (Makivirta, Antsalo, Karjalainen and Valimaki,
+// "Modal equalization of loudspeaker-room responses at low frequencies", JAES 2003).
+// That pole-zero pair is exactly an RBJ peaking cut, so it travels as an ordinary Peq.
+static constexpr int kMaxDecayFixes = 6;
+static constexpr double kDecayFloor = 0.2;     // never aim for less ringing than this (s)
+static constexpr double kDecayTopHz = 200.0;   // above this, modes overlap: the room is diffuse
+
+struct DecayFix { float f, before, after; int ch; };   // Hz, ringing time before and after (s)
+
+// The peaking filter whose zeros sit on a mode ringing at f Hz for t60Room seconds and whose
+// poles ring t60New seconds. False when the filter would be too narrow to set reliably.
+inline bool decayPeq(double f, double t60Room, double t60New, Peq& out)
+{
+    const double fs = kFitFs;
+    auto x = [fs](double t60) { const double r = std::exp(-6.907755 / (t60 * fs)); return (1 - r * r) / (1 + r * r); };
+    const double xp = x(t60Room), xc = x(t60New);   // = alpha*A (zeros) and alpha/A (poles)
+    // f is where the mode rings (its poles' angle); an RBJ filter set to w puts its zeros at an
+    // angle whose cosine is cos(w) / sqrt(1 - xp^2), a hair higher, so aim w a hair lower. The shift
+    // is about 1.1 / t60Room Hz in quadrature, the same at any sample rate (so are Q and gain).
+    const double w = std::acos(std::cos(2 * M_PI * f / fs) * std::sqrt(1 - xp * xp));
+    const double A = std::sqrt(xp / xc), al = std::sqrt(xp * xc);
+    const double q = std::sin(w) / (2 * al);
+    if (!(q > 0.3 && q <= 40.0)) return false;
+    out.f = (float)(w * fs / (2 * M_PI)); out.q = (float)q; out.g = (float)(40.0 * std::log10(A));
+    return true;
+}
+
+// The modes every spot agrees on (within 3%), per speaker: frequency averaged, decay the median.
+// A mode needs to show up in at least half the spots, so a lucky peak at one seat is ignored.
+inline std::vector<sweep::Mode> commonModes(const std::vector<Spot>& spots, int c)
+{
+    std::vector<sweep::Mode> all, out;
+    for (const Spot& sp : spots) for (int k = 0; k < sp.nModes[c]; ++k) all.push_back(sp.modes[c][k]);
+    std::sort(all.begin(), all.end(), [](const sweep::Mode& a, const sweep::Mode& b) { return a.f < b.f; });
+    const size_t need = std::max<size_t>(1, (spots.size() + 1) / 2);
+    for (size_t i = 0; i < all.size();) {
+        size_t j = i + 1;
+        while (j < all.size() && all[j].f < all[i].f * 1.03f) ++j;
+        if (j - i >= need) {
+            std::vector<float> t; double f = 0, pr = 0;
+            for (size_t k = i; k < j; ++k) { t.push_back(all[k].t60); f += all[k].f; pr += all[k].promDb; }
+            std::sort(t.begin(), t.end());
+            sweep::Mode m; m.f = (float)(f / (j - i)); m.t60 = t[t.size() / 2]; m.promDb = (float)(pr / (j - i));
+            out.push_back(m);
+        }
+        i = j;
+    }
+    return out;
+}
+
 struct Analysis {
     bool valid = false;
     float room[2][kGridN] = {};     // averaged response per speaker, both on one reference level
@@ -146,6 +206,9 @@ struct Analysis {
     bool  polarityMismatch = false;
     float worstThd = 0, worstSnr = 99;
     double refLo = 150, refHi = 4000;
+    std::vector<Peq> decayPk[2];      // Bass decay filters, applied before the rest of the correction
+    std::vector<DecayFix> decay;      // what they do, for the screen
+    bool modeData = false;            // the measurements carry decay information
 };
 
 inline Analysis analyse(const std::vector<Spot>& spots, const Settings& st)
@@ -184,7 +247,38 @@ inline Analysis analyse(const std::vector<Spot>& spots, const Settings& st)
     const double tm = meanIn(a.target, a.refLo, a.refHi);
     for (int i = 0; i < kGridN; ++i) a.target[i] -= (float)tm;
 
-    // what each speaker needs, after its level trim
+    // Bass decay: modes that ring on longer than they should, shortened by Bass decay
+    for (const Spot& sp : spots) if (sp.nModes[0] || sp.nModes[1]) a.modeData = true;
+    float decayDb[2][kGridN] = {};
+    if (st.decay > 0.005f)
+        for (int c = 0; c < 2; ++c) {
+            float wide3[kGridN];
+            smoothFixed(a.room[c], wide3, 2.0 / 3);
+            std::vector<sweep::Mode> ms = commonModes(spots, c);
+            // worst offenders first: the longest ringing, then the loudest
+            std::sort(ms.begin(), ms.end(), [](const sweep::Mode& x, const sweep::Mode& y) { return x.t60 * (1 + 0.05 * x.promDb) > y.t60 * (1 + 0.05 * y.promDb); });
+            for (const sweep::Mode& m : ms) {
+                if ((int)a.decayPk[c].size() >= kMaxDecayFixes) break;
+                if (m.f < std::max(20.0, st.lowLimit / 1.12) || m.f > kDecayTopHz) continue;
+                if (m.t60 < kDecayFloor * 1.2) continue;
+                double tNew = m.t60 - st.decay * (m.t60 - kDecayFloor);
+                if (m.t60 / tNew < 1.15) continue;
+                // the cut can't go deeper than the peak stands out (the mode is only part of the sound
+                // there) or than Max cut: if it would, shorten the ringing less
+                const double prom = sweep::gridAt(a.room[c], m.f) - sweep::gridAt(wide3, m.f);
+                if (prom < 1.0) continue;
+                const double cap = std::min<double>(st.maxCut, prom + 3.0);
+                if (20 * std::log10(m.t60 / tNew) > cap) tNew = m.t60 * std::pow(10.0, -cap / 20.0);
+                if (m.t60 / tNew < 1.15) continue;
+                Peq p;
+                if (!decayPeq(m.f, m.t60, tNew, p)) continue;
+                a.decayPk[c].push_back(p);
+                a.decay.push_back({ m.f, m.t60, (float)tNew, c });
+                for (int i = 0; i < kGridN; ++i) decayDb[c][i] += (float)peqDb(p, gridFreq(i));
+            }
+        }
+
+    // what each speaker needs, after its level trim (and after Bass decay)
     const double trim[2] = { std::max(-3.0, std::min(3.0, -(mL - ref))), std::max(-3.0, std::min(3.0, -(mR - ref))) };
     for (int c = 0; c < 2; ++c) {
         float wide[kGridN];
@@ -194,7 +288,7 @@ inline Analysis analyse(const std::vector<Spot>& spots, const Settings& st)
             double inside = 1.0;   // soft edges at the limits (1/3 octave)
             if (f < st.lowLimit) inside = std::max(0.0, 1.0 - 3.0 * std::log2(st.lowLimit / f));
             if (f > st.highLimit) inside = std::max(0.0, 1.0 - 3.0 * std::log2(f / st.highLimit));
-            const double want = a.target[i] - (sm[c][i] + trim[c]);
+            const double want = a.target[i] - (sm[c][i] + decayDb[c][i] + trim[c]);
             // dips that can't be fixed: narrow, deep, or different at every spot
             const double depth = wide[i] - a.room[c][i];
             // notch depth: how far it sits below the highest point on each side (within 1/4 octave)
@@ -362,7 +456,8 @@ inline Fit fit(const Analysis& a, const std::vector<Spot>& spots, const Settings
         double resp[kGridN] = {};
         double J = cost(P, resp);   // (+ penalty of no filters = 0)
         bool tried[kGridN] = {};   // places where a filter didn't pay off
-        for (int it = 0; it < 3 * kMaxFilters && (int)F.size() < kMaxFilters; ++it) {
+        const int slots = kMaxFilters - (int)a.decayPk[c].size();   // Bass decay filters come first
+        for (int it = 0; it < 3 * kMaxFilters && (int)F.size() < slots; ++it) {
             // biggest weighted miss that a filter could fix
             int best = -1; double bv = 0;
             for (int i = 0; i < kGridN; ++i) {
@@ -403,6 +498,10 @@ inline Fit fit(const Analysis& a, const std::vector<Spot>& spots, const Settings
         std::vector<Peq> keep;
         for (Peq p : F) if (std::fabs(p.g) >= 0.2f) {
             p.f = std::round(p.f * 10.f) / 10.f; p.g = std::round(p.g * 10.f) / 10.f; p.q = std::round(p.q * 100.f) / 100.f;
+            keep.push_back(p);
+        }
+        for (Peq p : a.decayPk[c]) {   // exact values: rounding would move the zeros off the mode
+            p.f = std::round(p.f * 100.f) / 100.f; p.g = std::round(p.g * 100.f) / 100.f; p.q = std::round(p.q * 1000.f) / 1000.f;
             keep.push_back(p);
         }
         std::sort(keep.begin(), keep.end(), [](const Peq& x, const Peq& y) { return x.f < y.f; });
@@ -509,23 +608,33 @@ inline bool parse(const char*& p, float& out)
 }
 inline bool expect(const char*& p, char c) { if (*p != c) return false; ++p; return true; }
 
-// spots: "2|" then per spot "arrL,arrR,polL,polR,thdL,thdR,snrL,snrR:L0,...,L239,R0,...,R239", joined by '/'
+// spots: "3|" (or the older "2|", without modes) then per spot "arrL,arrR,polL,polR,thdL,thdR,snrL,snrR:L0,...,L239,R0,...,R239", joined by '/'
 inline std::string encodeSpots(const std::vector<Spot>& spots)
 {
-    std::string s = "2|";
+    std::string s = "3|";
     for (size_t k = 0; k < spots.size(); ++k) {
         const Spot& sp = spots[k];
         if (k) s += '/';
         s += num(sp.arrivalMs[0], 3) + "," + num(sp.arrivalMs[1], 3) + "," + num(sp.polarity[0], 0) + "," + num(sp.polarity[1], 0) + "," +
              num(sp.thdPct[0], 2) + "," + num(sp.thdPct[1], 2) + "," + num(sp.snrDb[0], 1) + "," + num(sp.snrDb[1], 1) + ":";
         for (int c = 0; c < 2; ++c) for (int i = 0; i < kGridN; ++i) { if (c || i) s += ','; s += num(sp.db[c][i], 1); }
+        // then ";" and each speaker's modes "f:t60:prom" separated by ',', the two speakers by '#'
+        s += ';';
+        for (int c = 0; c < 2; ++c) {
+            if (c) s += '#';
+            for (int m = 0; m < sp.nModes[c]; ++m) {
+                if (m) s += ',';
+                s += num(sp.modes[c][m].f, 2) + ":" + num(sp.modes[c][m].t60, 3) + ":" + num(sp.modes[c][m].promDb, 1);
+            }
+        }
     }
     return s;
 }
 inline std::vector<Spot> decodeSpots(const char* str)
 {
     std::vector<Spot> out;
-    if (!str || std::strncmp(str, "2|", 2) != 0) return out;
+    if (!str || (std::strncmp(str, "2|", 2) != 0 && std::strncmp(str, "3|", 2) != 0)) return out;
+    const bool v3 = str[0] == '3';
     const char* p = str + 2;
     while (*p && (int)out.size() < kMaxSpots) {
         Spot sp; float v[8];
@@ -535,6 +644,18 @@ inline std::vector<Spot> decodeSpots(const char* str)
         for (int c = 0; c < 2; ++c) for (int i = 0; i < kGridN; ++i) {
             if ((c || i) && !expect(p, ',')) return out;
             if (!parse(p, sp.db[c][i]) || std::fabs(sp.db[c][i]) > 200.f) return out;
+        }
+        if (v3) {
+            if (!expect(p, ';')) return out;
+            for (int c = 0; c < 2; ++c) {
+                if (c && !expect(p, '#')) return out;
+                while (*p && *p != '#' && *p != '/' && sp.nModes[c] < sweep::kMaxModes) {
+                    sweep::Mode m;
+                    if (!parse(p, m.f) || !expect(p, ':') || !parse(p, m.t60) || !expect(p, ':') || !parse(p, m.promDb)) return out;
+                    if (m.f > 10 && m.f < 400 && m.t60 > 0.01f && m.t60 < 10) sp.modes[c][sp.nModes[c]++] = m;
+                    if (*p == ',') ++p;
+                }
+            }
         }
         out.push_back(sp);
         if (*p == '/') ++p; else break;
@@ -550,7 +671,7 @@ inline std::string encodeFit(const Fit& F)
         s += '|';
         for (int k = 0; k < F.n[c]; ++k) {
             if (k) s += ',';
-            s += num(F.pk[c][k].f, 1) + ":" + num(F.pk[c][k].g, 1) + ":" + num(F.pk[c][k].q, 2);
+            s += num(F.pk[c][k].f, 2) + ":" + num(F.pk[c][k].g, 2) + ":" + num(F.pk[c][k].q, 3);
         }
     }
     return s;
