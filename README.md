@@ -267,17 +267,30 @@ In Adobe Audition (no MIDI tracks), use the music track: add SI Harmony to the v
 - Toward **Blend**, it matches the harmonies' tone to the lead's across eight bands (up to ±6 dB), undoing the brightness or darkness that voice changes and thickening add, so the stack and the lead sound like one group.
 - At Neutral it's off. Tested: Pop cuts the harmonies 4.5 dB in the clash band while leaving everything under 300 Hz within 0.4 dB, and Blend halves the tone difference between soprano harmonies and the lead.
 
-**Synth voices (vocoder):** flip the **Synth voices** switch and each harmony voice can also become a synth that sings your words, like a vocoder. The synth plays that voice's harmony note, so it follows the same chords as the harmonies (MIDI track, music track, SI Chord Sender or the key), and your singing shapes it across 16 bands, so its vowels and words are yours. Under each voice:
-- **Synth** picks the sound: **Warm** (two soft detuned saws with a sub an octave down, rolled off), **Bright Brass** (saws and a pulse through a filter that opens with a bite on each new note, then settles) or **Wide Swirling** (three detuned saws a side through a slow phaser, the two sides moving against each other, so it fills out the stereo).
-- **Voice / Synth** is the mix for that voice: 0% is the sung harmony only, 100% the synth only. It's an equal-power blend, and the synth is matched to the voice's level, so moving it doesn't change the loudness.
+**Synth voices (vocoder):** every harmony voice can stay your real, pitch-shifted voice, become a synth that sings your words on the same note, or any blend of the two. Flip the **Synth voices** switch, then set each voice:
+- **Voice / Synth** is that voice's mix: 0% is the real sung harmony only (fully human), 100% is the synth only. It's an equal-power blend and the synth is matched to the voice's level, so moving it doesn't change the loudness. With the switch off, every voice is fully human.
+- **Synth** picks the sound the synth starts from: **Warm** (two soft detuned saws with a sub an octave down, rolled off), **Bright Brass** (saws and a pulse through a filter that opens with a bite on each new note, then settles) or **Wide Swirling** (three detuned saws a side through a slow phaser, the two sides moving against each other, so it fills out the stereo).
 
-Each voice has its own sound and mix, so you can put a warm synth under a sung harmony, or brass on one part and a swirl on another. For a classic vocoder, set a voice's **Part** to Unison (it plays your own note) and turn the **Lead** down. Noise is added in the top bands so consonants still come through. With the switch off, nothing changes; all five synths together add about 2.5% of one CPU core.
+The synth plays the voice's harmony note, so it follows the same chords as the harmonies (MIDI track, music track, SI Chord Sender or the key). Click **Synth** at the top of the stage panel for the synth page:
+
+![SI Harmony synth page](docs/screenshots/si-harmony-synth.png)
+
+| Engines (mix them with their levels) | What it does |
+|---|---|
+| Vocoder | 16 bands follow your voice and shape the synth. **Formant** slides them up or down (±12 semitones) for a smaller or bigger mouth. |
+| Talkbox | Fits a model of your mouth 200 times a second and plays the synth through it, like a synth piped into your mouth through a tube. **Mouth** sets how detailed it is: low is hollow and muffled, high is clear. |
+| Robot | A coarse 8-band vocoder on a buzzy pulse that jumps straight between notes, its levels stepping every 12 ms. **Crunch** lowers the sample rate and bit depth. |
+| Vowel | The synth through the formants of a vowel (**Vowel** morphs ah, eh, ee, oh, oo), following your loudness, with **Breath** noise through the same mouth. |
+
+Each engine is matched to the voice's level, so turning several up blends them instead of making it louder. The **effects** run on the whole synth (not on the sung voices), in this order: **Drive** (a soft clipper that bites the same at any level), **Filter** (left is low-pass, right is high-pass), **Ring** (ring modulator, with **Ring freq**), **Chop** (a rhythmic gate in time with your session, at 1/8, 1/16 or 1/32), **Chorus** and **Delay** (a dotted-eighth ping-pong, in time with your session). Without a host tempo they run at 120 BPM.
+
+For a classic vocoder, set a voice's **Part** to Unison (it plays your own note) and turn the **Lead** down. All five synths with every engine and effect on use about 6% of one CPU core; with the switch off, nothing changes.
 
 **The whole stack:** **Thickness** adds unison copies of every voice, from a small group to a huge choir. **Soften** rolls off the high end of the harmonies so they sit behind the lead. **Blend verb** puts the harmonies (not the lead) in a Mid Verb space. **Harmonies** and **Lead** set the mix; turn the lead down to print a harmony-only track.
 
 How it works: it tracks the lead's pitch, and a harmony note is chosen from the chord (or, on passing notes, a diatonic step in the key). No two voices land on the same note, and none sits a step away from the lead. Each voice is resynthesised one vocal cycle at a time (PSOLA), so it keeps the lead's timing, vibrato, slides and vowels. Consonants pass through softer. The plugin looks 0.3 s ahead so it knows each chord before the harmony needs it. That latency is reported to your host, so everything stays lined up. It uses about 3% of one CPU core.
 
-**Presets** follow how each style is sung: Pop Backing, Three-Part Stack, Country Third Above, Bluegrass Trio, Barbershop Quartet, Gospel Choir, Doo-Wop Oohs, R&B Stack, A Cappella Group, Worship Pads, Female and Male Backing Singers, Octave Down Double, Lead Doubles, Vocoder Lead (you as a synth with the chords, no dry lead), Synth Brass Section, Swirling Synth Pad, Voice + Synth Blend, Harmonies Only and Start Fresh.
+**Presets** follow how each style is sung: Pop Backing, Three-Part Stack, Country Third Above, Bluegrass Trio, Barbershop Quartet, Gospel Choir, Doo-Wop Oohs, R&B Stack, A Cappella Group, Worship Pads, Female and Male Backing Singers, Octave Down Double, Lead Doubles, Vocoder Lead (you as a synth with the chords, no dry lead), Synth Brass Section, Swirling Synth Pad, Talkbox Funk, Robot Voice, Vowel Choir Pad, Glitch Chop, Voice + Synth Blend, Harmonies Only and Start Fresh.
 
 It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
 

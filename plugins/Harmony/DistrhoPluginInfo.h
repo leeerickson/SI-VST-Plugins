@@ -11,7 +11,7 @@
 
 #define DISTRHO_PLUGIN_HAS_UI          1
 #define DISTRHO_PLUGIN_IS_RT_SAFE      1
-#define DISTRHO_PLUGIN_WANT_TIMEPOS    0
+#define DISTRHO_PLUGIN_WANT_TIMEPOS    1
 #define DISTRHO_PLUGIN_WANT_LATENCY    1
 #define DISTRHO_PLUGIN_WANT_MIDI_INPUT 1
 #define DISTRHO_PLUGIN_NUM_INPUTS      4   // 1-2 lead vocal, 3-4 music track (sidechain)

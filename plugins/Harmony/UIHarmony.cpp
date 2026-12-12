@@ -67,6 +67,24 @@ static std::vector<Preset> harmPresets() {
                                                                           {sp(0,sfType),sySwirl}, {sp(1,sfType),sySwirl}, {sp(2,sfType),sySwirl}, {sp(3,sfType),sySwirl}, {sp(4,sfType),sySwirl},
                                                                           {sp(0,sfMix),100}, {sp(1,sfMix),100}, {sp(2,sfMix),100}, {sp(3,sfMix),100}, {sp(4,sfMix),100},
                                                                           {vp(0,vfDepth),60}, {vp(1,vfDepth),60}, {vp(2,vfDepth),80}, {vp(3,vfDepth),80}, {vp(4,vfDepth),95} } },
+        { "Talkbox Funk",             "a synth talking through your mouth", { {hSynth,1}, {hVoices,3}, {hLeadLevel,-60}, {hVibrato,0}, {hThickness,0}, {hVerb,15}, {hRolloff,14000},
+                                                                          {vp(0,vfPart),pUnison}, {vp(0,vfPan),0}, {vp(0,vfOffset),0}, {vp(0,vfLevel),0},
+                                                                          {hEngVocoder,0}, {hEngTalkbox,100}, {hMouth,70}, {hDrive,35}, {hChorus,25},
+                                                                          {sp(0,sfType),syBrass}, {sp(1,sfType),syWarm}, {sp(2,sfType),syWarm},
+                                                                          {sp(0,sfMix),100}, {sp(1,sfMix),100}, {sp(2,sfMix),100} } },
+        { "Robot Voice",              "a crunchy machine on your note", { {hSynth,1}, {hVoices,2}, {hLeadLevel,-60}, {hVibrato,0}, {hThickness,0}, {hVerb,10}, {hRolloff,16000},
+                                                                          {vp(0,vfPart),pUnison}, {vp(1,vfPart),pOctaveDown}, {vp(0,vfPan),0}, {vp(1,vfPan),0}, {vp(1,vfLevel),-6},
+                                                                          {vp(0,vfOffset),0}, {vp(1,vfOffset),0},
+                                                                          {hEngVocoder,0}, {hEngRobot,100}, {hCrunch,60}, {hRing,20}, {hRingHz,90},
+                                                                          {sp(0,sfMix),100}, {sp(1,sfMix),100} } },
+        { "Vowel Choir Pad",          "an 'ooh' synth choir that floats", { {hSynth,1}, {hVoices,5}, {hVibrato,30}, {hThickness,60}, {hVerb,60}, {hHarmLevel,-6}, {hFocus,50},
+                                                                          {hEngVocoder,40}, {hEngVowel,100}, {hVowel,4}, {hBreath,40}, {hChorus,40}, {hDelay,20},
+                                                                          {sp(0,sfType),sySwirl}, {sp(1,sfType),sySwirl}, {sp(2,sfType),syWarm}, {sp(3,sfType),syWarm}, {sp(4,sfType),syWarm},
+                                                                          {sp(0,sfMix),90}, {sp(1,sfMix),90}, {sp(2,sfMix),90}, {sp(3,sfMix),90}, {sp(4,sfMix),90} } },
+        { "Glitch Chop",              "chopped synth stabs and echoes", { {hSynth,1}, {hVoices,3}, {hVibrato,0}, {hThickness,0}, {hVerb,20},
+                                                                          {hFilter,25}, {hChop,90}, {hChopRate,1}, {hDelay,45}, {hDrive,20},
+                                                                          {sp(0,sfType),syBrass}, {sp(1,sfType),sySwirl}, {sp(2,sfType),syBrass},
+                                                                          {sp(0,sfMix),100}, {sp(1,sfMix),100}, {sp(2,sfMix),100} } },
         { "Voice + Synth Blend",      "half singers, half synth",       { {hSynth,1}, {hVoices,3}, {hThickness,20}, {hVerb,30}, {hFocus,40},
                                                                           {sp(0,sfMix),50}, {sp(1,sfMix),50}, {sp(2,sfMix),50} } },
         { "Harmonies Only",           "lead muted, for printing a track", { {hVoices,3}, {hLeadLevel,-60}, {hHarmLevel,0} } },
@@ -90,6 +108,27 @@ public:
             knob(sp(v, sfMix),    cx + 42, kSynthRowY + 48, 17, "Voice / Synth", T.accent);
         }
         toggle(hSynth, kSX + 4, kSynthBarY + 4, 200, "Synth voices (vocoder)");
+        // the Synth page (in place of the stage): engines and effects, a column each
+        {
+            const float cw = kSW / 10.f, top = kStageY + 86, bot = kStageY + 172;
+            auto cx = [&](int i) { return kSX + cw * (i + 0.5f); };
+            static const uint32_t eng[4] = { hEngVocoder, hEngTalkbox, hEngRobot, hEngVowel };
+            static const char* const en[4] = { "Vocoder", "Talkbox", "Robot", "Vowel" };
+            for (int i = 0; i < 4; ++i) knob(eng[i], cx(i), top, 19, en[i], T.accent, 2);
+            knob(hFormant, cx(0), bot, 14, "Formant", T.ink, 2).d.unit = "st";
+            knob(hMouth,   cx(1), bot, 14, "Mouth", T.ink, 2);
+            knob(hCrunch,  cx(2), bot, 14, "Crunch", T.ink, 2);
+            knob(hVowel,   cx(3) - 25, bot, 12, "Vowel", T.ink, 2).d.unit = "vowel";
+            knob(hBreath,  cx(3) + 25, bot, 12, "Breath", T.ink, 2);
+            static const uint32_t fxp[6] = { hDrive, hFilter, hRing, hChop, hChorus, hDelay };
+            static const char* const fxn[6] = { "Drive", "Filter", "Ring", "Chop", "Chorus", "Delay" };
+            for (int i = 0; i < 6; ++i) {
+                Control& k = knob(fxp[i], cx(4 + i), top, 19, fxn[i], T.accent2, 2);
+                if (fxp[i] == hFilter) k.d.unit = "lphp";
+            }
+            knob(hRingHz,   cx(6), bot, 14, "Ring freq", T.ink, 2);
+            knob(hChopRate, cx(7), bot, 14, "Chop rate", T.ink, 2);
+        }
         static const uint32_t g[12] = { hVoices, hSource, hKeyRoot, hKeyScale, hTuning, hVibrato, hThickness, hFocus, hRolloff, hVerb, hHarmLevel, hLeadLevel };
         static const char* const gl[12] = { "Voices", "Chords from", "Key", "Scale", "Tuning", "Vibrato", "Thickness", "Lead focus", "Soften", "Blend verb", "Harmonies", "Lead" };
         const float step = kSW / 12.f;
@@ -197,7 +236,22 @@ protected:
         Surface::text(*this, x, y - s * 0.55f, tag, lead ? 11 : 12, Color(16, 16, 24, 0.9f), true);
     }
 
+    // the switch between the stage and the synth page, top left of that panel
+    static constexpr float kTabX = kSX + 12, kTabY = kStageY + 6, kTabW = 190, kTabH = 26;
+    void drawSynthPage() {
+        const float x0 = kSX, y0 = kStageY, cw = kSW / 10.f;
+        Surface::inset(*this, x0, y0, kSW, kStageH, 16, T.wellDeep);
+        // the two groups: engines (how the synth takes your voice) and effects (on the whole synth)
+        beginPath(); roundedRect(x0 + 8, y0 + 40, cw * 4 - 12, kStageH - 48, 12); fillColor(Color(255, 255, 255, 0.035f)); fill();
+        beginPath(); roundedRect(x0 + cw * 4 + 4, y0 + 40, cw * 6 - 12, kStageH - 48, 12); fillColor(Color(255, 255, 255, 0.035f)); fill();
+        Surface::text(*this, x0 + 22, y0 + 48, "Engines: how each synth takes your voice (mix them)", 11, T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, x0 + cw * 4 + 18, y0 + 48, "Effects on the synth", 11, T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, x0 + kSW - 18, y0 + 18, "Sound and Voice / Synth mix are set per voice, below", 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Surface::segmented(*this, kTabX, kTabY, kTabW, kTabH, "Stage", "Synth", 1);
+    }
+
     void drawStage() {
+        if (surf.page == 2) { drawSynthPage(); return; }
         const float x0 = kSX, y0 = kStageY;
         Surface::inset(*this, x0, y0, kSW, kStageH, 16, T.wellDeep);
         // floor: a trapezoid with boards, lit from the front
@@ -213,8 +267,8 @@ protected:
         // a spotlight on the lead
         beginPath(); ellipse(cx, kFloorFront + 2, 120, 28);
         fillPaint(radialGradient(cx, kFloorFront + 2, 10, 120, withAlpha(T.white, 0.16f), withAlpha(T.white, 0.f))); fill();
-        Surface::text(*this, x0 + 18, y0 + 18, "Stage", 12, T.inkSoft, true, ALIGN_LEFT | ALIGN_MIDDLE);
         Surface::text(*this, x0 + kSW - 18, y0 + 18, "Drag the singers: left and right to place them, back to put them further away", 11, T.inkSoft, false, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Surface::segmented(*this, kTabX, kTabY, kTabW, kTabH, "Stage", "Synth", 0);
         Surface::text(*this, x0 + 30, kFloorFront + 4, "L", 13, T.inkSoft, true);
         Surface::text(*this, x0 + kSW - 30, kFloorFront + 4, "R", 13, T.inkSoft, true);
         // singers, back to front so nearer ones overlap farther ones
@@ -271,6 +325,11 @@ protected:
             return true;
         }
         if (pick != -2) return true;
+        if (x >= kTabX && x <= kTabX + kTabW && y >= kTabY && y <= kTabY + kTabH) {
+            surf.page = x < kTabX + kTabW * 0.5 ? 1 : 2;
+            return true;
+        }
+        if (surf.page != 1) return false;
         const int v = hitSinger(x, y);
         if (v < 0) return false;
         drag = v; dragDy = 0;
@@ -281,7 +340,7 @@ protected:
     bool bodyMotion(double x, double y) override {
         if (listen.motion(x, y)) return true;
         if (drag >= 0) { moveSinger(drag, x + dragDx, y + dragDy); return true; }
-        const int h = (y > kStageY && y < kStageY + kStageH) ? hitSinger(x, y) : -1;
+        const int h = (surf.page == 1 && y > kStageY && y < kStageY + kStageH) ? hitSinger(x, y) : -1;
         if (h != hover) { hover = h; return true; }
         return false;
     }
@@ -380,7 +439,7 @@ protected:
             strokeColor(Color(255, 255, 255, 0.07f)); strokeWidth(1.f); stroke();
         }
         Surface::text(*this, kSX + 300, kSynthBarY + 17,
-                      "Each voice becomes a vocoder synth on its harmony note, following the same chords. Set the sound and the mix per voice.",
+                      "Each voice can stay your real sung harmony, become a synth on the same note, or a blend: Voice / Synth at 0% is fully human.",
                       11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
@@ -393,6 +452,10 @@ protected:
             const float x = kSX + v * (kStripW + kGap);
             beginPath(); roundedRect(x, kStripY, kStripW, kStripH, 14); fillColor(Color(12, 14, 20, 0.55f)); fill();
             Surface::text(*this, x + kStripW - 14, kStripY + 20, "off", 12, T.inkSoft, true, ALIGN_RIGHT | ALIGN_MIDDLE);
+        }
+        if (vals[hSynth] < 0.5f && surf.page == 2) {
+            beginPath(); roundedRect(kSX + 2, kStageY + 38, kSW - 4, kStageH - 40, 14); fillColor(Color(12, 14, 20, 0.45f)); fill();
+            Surface::text(*this, kSX + kSW * 0.5f, kStageY + 22, "Turn on Synth voices (below) to hear these", 12, Color(255, 196, 120), true);
         }
         if (vals[hSynth] < 0.5f)   // synth switched off: its knobs stay usable but dimmed
             for (int v = 0; v < nv; ++v) {
