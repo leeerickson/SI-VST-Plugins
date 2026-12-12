@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <vector>
 #include <complex>
+#include <chrono>
 
 using namespace afx;
 using sweep::kGridN; using sweep::gridFreq;
@@ -530,6 +531,67 @@ int main() {
         RoomEqEngine e2; e2.setSampleRate(FS);
         std::vector<rf::Spot> ds { rf::spotFrom(runMeasure(e2, dead)) };
         check(rf::analyse(ds, st).decay.empty(), "No ringing modes: no decay filters (count)", (double)rf::analyse(ds, st).decay.size());
+    }
+
+    // ---------------------------------------------------------------- Surround Wrap
+    {
+        namespace W = afx::wrap;
+        auto resp = [](const std::vector<float>& h, double f) { std::complex<double> F(0, 0); const double wn = 2 * M_PI * f / FS; for (size_t n = 0; n < h.size(); ++n) F += (double)h[n] * std::polar(1.0, -wn * n); return F; };
+        // with the head model the filters were made for, the ears get what each virtual pair should give them
+        for (int part = 0; part < W::kParts; ++part) {
+            std::vector<float> hs, hd; W::design(FS, 30, 0, part, hs, hd);
+            int good = 0, all = 0;
+            for (double f = 400; f <= 6000; f *= 1.03) {
+                const auto S = resp(hs, f), D = resp(hd, f);
+                std::complex<double> eL, eR, tS, tD; W::ears(f, 30, S + D, S - D, eL, eR);
+                W::target(FS, part, f, tS, tD);
+                const auto d = std::polar(1.0, -2 * M_PI * f / FS * W::kModelDelayMs * 0.001 * FS);
+                const double err = 20 * std::log10(std::max(std::abs(eL - (tS + tD) * d) / std::abs((tS + tD) * d), std::abs(eR - (tS - tD) * d) / std::abs((tS - tD) * d)));
+                ++all; if (err < -15) ++good;
+            }
+            // the rest is where the +6 dB cap holds the speakers back
+            static const char* nm[3] = { "Wrap, beside: ears within -15 dB of the virtual speakers (% of 400 Hz-6 kHz)", "Wrap, behind: ears within -15 dB of the virtual speakers (% of 400 Hz-6 kHz)", "Wrap, above: ears within -15 dB of the virtual speakers (% of 400 Hz-6 kHz)" };
+            check(good >= 0.8 * all, nm[part], 100.0 * good / all);
+        }
+        // the speakers are never driven hard: each path is capped at +6 dB, so left or right at +12 dB at most
+        double peak = -99;
+        for (int a = 0; a < W::kAngles; ++a) for (int st = 0; st < W::kSweets; ++st) for (int part = 0; part < W::kParts; ++part) {
+            std::vector<float> hs, hd; W::design(FS, W::angleAt(a), st, part, hs, hd);
+            for (double f = 50; f < 20000; f *= 1.1) peak = std::max(peak, 20 * std::log10(std::max(std::abs(resp(hs, f) + resp(hd, f)), std::abs(resp(hs, f) - resp(hd, f)))));
+        }
+        check(peak < 12, "Wrap: speakers never driven over +12 dB at any angle or seat (dB)", peak);
+
+        RoomEqEngine e; e.setSampleRate(FS);
+        e.setParam(rEqOn, 0.f); e.setParam(rWrap, 100.f);
+        const int N = (int)FS;
+        std::vector<float> inL(N), inR(N), oL(N), oR(N);
+        // a centred (mono) sound comes out exactly as it went in
+        for (int n = 0; n < N; ++n) inL[n] = inR[n] = 0.3f * (float)std::sin(2 * M_PI * 440 * n / FS);
+        e.process(inL.data(), inR.data(), nullptr, nullptr, oL.data(), oR.data(), N);
+        double dev = 0; for (int n = 0; n < N; ++n) dev = std::max(dev, (double)std::fabs(oL[n] - inL[n]) + std::fabs(oR[n] - inR[n]));
+        check(dev < 1e-6, "Wrap 100%: centred sound untouched (max sample error)", dev);
+        // a wide sound gets the virtual speakers, and its sum (mono) only gains the added ambience
+        uint32_t sd = 3;
+        for (int n = 0; n < N; ++n) { sd = sd * 1664525u + 1013904223u; inL[n] = ((sd >> 9) / 4194304.f - 1.f) * 0.3f; inR[n] = 0.f; }
+        RoomEqEngine e2; e2.setSampleRate(FS); e2.setParam(rEqOn, 0.f); e2.setParam(rWrap, 100.f);
+        const auto t0 = std::chrono::steady_clock::now();
+        e2.process(inL.data(), inR.data(), nullptr, nullptr, oL.data(), oR.data(), N);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        double diffIn = 0, diffOut = 0;
+        for (int n = N / 2; n < N; ++n) { diffIn += (double)inL[n] * inL[n]; diffOut += (double)(oL[n] - oR[n]) * (oL[n] - oR[n]) / 4; }
+        check(std::fabs(10 * std::log10(diffOut / (diffIn / 4))) < 6, "Wrap 100%: side level stays within 6 dB (dB change)", 10 * std::log10(diffOut / (diffIn / 4)));
+        check(ms < 250, "Wrap: one second of audio processes in under 250 ms (ms)", ms);
+        // turning it on and off fades (no click): the biggest step between samples stays small
+        RoomEqEngine e3; e3.setSampleRate(FS); e3.setParam(rEqOn, 0.f);
+        for (int n = 0; n < N; ++n) { inL[n] = 0.3f * (float)std::sin(2 * M_PI * 200 * n / FS); inR[n] = -inL[n]; }
+        double jump = 0; float lastL = 0;
+        for (int b = 0; b < N / 256; ++b) {
+            if (b == 40) e3.setParam(rWrap, 100.f);
+            if (b == 120) e3.setParam(rWrap, 0.f);
+            e3.process(inL.data() + b * 256, inR.data() + b * 256, nullptr, nullptr, oL.data(), oR.data(), 256);
+            for (int n = 0; n < 256; ++n) { if (b || n) jump = std::max(jump, (double)std::fabs(oL[n] - lastL)); lastL = oL[n]; }
+        }
+        check(jump < 0.08, "Wrap on/off fades without a click (largest sample step)", jump);
     }
 
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
