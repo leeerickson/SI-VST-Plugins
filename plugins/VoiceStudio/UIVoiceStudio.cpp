@@ -1,5 +1,5 @@
 // Voice Studio - UI
-// The vocal chain is the interface: eight stage tiles in signal order, each with its knob
+// The vocal chain is the interface: nine stage tiles in signal order, each with its knob
 // and a live readout of what it is doing. A stage at zero is bypassed and goes dim.
 // Detailed view adds the fine controls inside the tiles. Meters and a voice lamp sit below.
 #include "DistrhoUI.hpp"
@@ -16,15 +16,16 @@ static Desc vDesc(uint32_t i) {
 }
 
 static constexpr float kW = DISTRHO_UI_DEFAULT_WIDTH, kH = DISTRHO_UI_DEFAULT_HEIGHT;
-static constexpr int   kStages = 8;
+static constexpr int   kStages = 9;
 static constexpr float kTX = 24, kTY = 80, kTW = 118, kTGap = 10, kTH = 368;
 static constexpr float kSwX = kW - 24 - 184, kSwY = 22, kSwW = 184, kSwH = 36;
 static constexpr float kBX = 24, kBY = 462, kBW = kW - 48, kBH = 134;
 
-enum Stage { sClean, sDeess, sComp, sWarm, sTone, sWidth, sDepth, sVerb };
-static const char* const kStageName[kStages] = { "Clean", "De-ess", "Compress", "Warmth", "Tone", "Width", "Depth", "Reverb" };
+enum Stage { sClean, sPolish, sDeess, sComp, sWarm, sTone, sWidth, sDepth, sVerb };
+static const char* const kStageName[kStages] = { "Clean", "Polish", "De-ess", "Compress", "Warmth", "Tone", "Width", "Depth", "Reverb" };
 static const char* const kStageAbout[kStages] = {
     "Removes hiss, fans, hum and room noise. Cuts rumble and pops too.",
+    "",
     "Softens sharp S and T sounds.",
     "Evens out loud and quiet words so every line sits forward.",
     "Adds gentle tube colour and thickness.",
@@ -33,17 +34,18 @@ static const char* const kStageAbout[kStages] = {
     "Moves the voice from right up close to further back in the room.",
     "Adds a clean vocal room. Lows and highs are kept out of it.",
 };
-static const uint32_t kStageParam[kStages] = { vClean, vDeess, vCompress, vWarmth, vPresence, vWidth, vDepth, vReverb };
+static const uint32_t kStageParam[kStages] = { vClean, vMouth, vDeess, vCompress, vWarmth, vPresence, vWidth, vDepth, vReverb };
 
 // Suggested starting points. Anything a preset doesn't list goes back to its default.
 static std::vector<Preset> voicePresets() {
     return {
-        { "Podcast Voice",      "clean, even, clear",       { {vClean,50}, {vDeess,50}, {vCompress,60}, {vWarmth,25}, {vBody,1.5f}, {vPresence,2}, {vAir,1.5f} } },
-        { "Livestream Mic",     "loud and steady on air",   { {vClean,70}, {vDeess,45}, {vCompress,72}, {vWarmth,20}, {vPresence,2.5f}, {vAir,1} } },
+        { "Podcast Voice",      "clean, even, clear",       { {vClean,50}, {vMouth,40}, {vBreath,35}, {vRide,50}, {vDeess,50}, {vCompress,60}, {vWarmth,25}, {vBody,1.5f}, {vPresence,2}, {vAir,1.5f} } },
+        { "Livestream Mic",     "loud and steady on air",   { {vClean,70}, {vRide,60}, {vDeess,45}, {vCompress,72}, {vWarmth,20}, {vPresence,2.5f}, {vAir,1} } },
         { "Noisy Room Rescue",  "fans, traffic, hum",       { {vClean,100}, {vDeess,40}, {vCompress,55}, {vLowCut,120}, {vPresence,3}, {vAir,-1} } },
-        { "Video Call Cleanup", "laptop or headset mic",    { {vClean,80}, {vDeess,50}, {vCompress,60}, {vLowCut,150}, {vBody,-2}, {vPresence,3} } },
-        { "Radio Announcer",    "big, close, punchy",       { {vClean,40}, {vDeess,60}, {vCompress,85}, {vWarmth,45}, {vBody,3}, {vPresence,2}, {vAir,2}, {vCompAttack,4}, {vCompRelease,100} } },
-        { "Warm Narration",     "audiobooks, voice-over",   { {vClean,40}, {vDeess,40}, {vCompress,45}, {vWarmth,35}, {vBody,2}, {vPresence,0.5f}, {vAir,0.5f}, {vDepth,10}, {vReverb,8}, {vRevLength,0.6f} } },
+        { "Video Call Cleanup", "laptop or headset mic",    { {vClean,80}, {vRide,50}, {vDeess,50}, {vCompress,60}, {vLowCut,150}, {vBody,-2}, {vPresence,3} } },
+        { "Radio Announcer",    "big, close, punchy",       { {vClean,40}, {vMouth,50}, {vBreath,30}, {vDeess,60}, {vCompress,85}, {vWarmth,45}, {vBody,3}, {vPresence,2}, {vAir,2}, {vCompAttack,4}, {vCompRelease,100} } },
+        { "Warm Narration",     "audiobooks, voice-over",   { {vClean,40}, {vMouth,60}, {vBreath,50}, {vRide,40}, {vDeess,40}, {vCompress,45}, {vWarmth,35}, {vBody,2}, {vPresence,0.5f}, {vAir,0.5f}, {vDepth,10}, {vReverb,8}, {vRevLength,0.6f} } },
+        { "Edit-Ready Voice-Over", "no clicks, soft breaths", { {vClean,40}, {vMouth,80}, {vBreath,60}, {vRide,70}, {vDeess,40}, {vCompress,40}, {vPresence,1} } },
         { "Gentle Polish",      "just a touch",             { {vClean,25}, {vDeess,30}, {vCompress,30}, {vWarmth,15}, {vPresence,1}, {vAir,1} } },
         { "Singer: Pop Lead",   "bright, wide, roomy",      { {vClean,20}, {vDeess,55}, {vCompress,65}, {vWarmth,25}, {vPresence,2}, {vAir,3}, {vWidth,25}, {vDepth,15}, {vReverb,30}, {vRevLength,1.8f}, {vRevPreDelay,40} } },
         { "Singer: Ballad",     "soft, spacious hall",      { {vClean,15}, {vDeess,45}, {vCompress,50}, {vWarmth,20}, {vAir,2.5f}, {vWidth,30}, {vDepth,30}, {vReverb,55}, {vRevLength,3.2f}, {vRevPreDelay,60} } },
@@ -78,7 +80,7 @@ public:
 
         const float ky = kTY + 104;
         for (int s = 0; s < kStages; ++s) {
-            if (s == sTone) continue;
+            if (s == sTone || s == sPolish) continue;
             surf.add(kKnob, kStageParam[s], tileCX(s), ky, 30, 0, "", vDesc(kStageParam[s]), T.accent);
         }
         // Tone: three small knobs stacked
@@ -86,6 +88,12 @@ public:
         surf.add(kKnob, vBody,     tx, kTY + 90,  15, 0, "Body",     vDesc(vBody),     T.accent);
         surf.add(kKnob, vPresence, tx, kTY + 184, 15, 0, "Presence", vDesc(vPresence), T.accent);
         surf.add(kKnob, vAir,      tx, kTY + 278, 15, 0, "Air",      vDesc(vAir),      T.accent);
+
+        // Polish: the same, for mouth noises, breaths and riding the level
+        const float px = tileCX(sPolish);
+        surf.add(kKnob, vMouth,  px, kTY + 76,  15, 0, "Mouth",  vDesc(vMouth),  T.accent);
+        surf.add(kKnob, vBreath, px, kTY + 170, 15, 0, "Breath", vDesc(vBreath), T.accent);
+        surf.add(kKnob, vRide,   px, kTY + 264, 15, 0, "Ride",   vDesc(vRide),   T.accent);
 
         // detailed controls inside the tiles
         const float d1 = kTY + 230, d2 = kTY + 306;
@@ -120,6 +128,9 @@ protected:
         case vPopGR:    mPop  = smooth(mPop, value);  repaint(); return;
         case vInLvl:    mIn   = smooth(mIn, value);   repaint(); return;
         case vOutLvl:   mOut  = smooth(mOut, value);  repaint(); return;
+        case vClicks:   if (value != mClicks) { mClickFlash = 1.f; mClicks = value; } else mClickFlash *= 0.85f; repaint(); return;
+        case vBreathGR: mBreath = smooth(mBreath, value); repaint(); return;
+        case vRideGain: mRide = value; repaint(); return;
         }
         if (index < kVoiceParamCount) vals[index] = value;
         surf.setValue(index, value);
@@ -180,6 +191,7 @@ private:
     float defs[kVoiceParamCount] = {};
     bool settable[kVoiceParamCount] = {};
     float mNR = 0, mVad = 0, mComp = 0, mDe = 0, mPop = 0, mIn = -60, mOut = -60;
+    float mClicks = 0, mClickFlash = 0, mBreath = 0, mRide = 0;
 
     void rematch() { menu.match(vals, defs, settable, kVoiceParamCount); }
 
@@ -207,6 +219,7 @@ private:
 
     bool stageOn(int s) const
     {
+        if (s == sPolish) return vals[vMouth] > 0.05f || vals[vBreath] > 0.05f || vals[vRide] > 0.05f;
         if (s == sTone) return std::fabs(vals[vBody]) > 0.05f || std::fabs(vals[vPresence]) > 0.05f || std::fabs(vals[vAir]) > 0.05f;
         return vals[kStageParam[s]] > 0.05f;
     }
@@ -218,6 +231,7 @@ private:
         case sClean: return std::fmin(1.f, mNR / 24.f);
         case sDeess: return std::fmin(1.f, mDe / 8.f);
         case sComp:  return std::fmin(1.f, mComp / 10.f);
+        case sPolish: return std::fmin(1.f, std::fmax(mClickFlash, std::fmax(mBreath / 12.f, std::fabs(mRide) / 12.f)));
         case sTone:  return std::fmin(1.f, (std::fabs(vals[vBody]) + std::fabs(vals[vPresence]) + std::fabs(vals[vAir])) / 12.f);
         default:     return vals[kStageParam[s]] * 0.01f;
         }
@@ -283,6 +297,16 @@ private:
             fillPaint(linearGradient(ax, ay, ax + aw, ay, T.accent, T.accent2)); fill();
         }
 
+        if (s == sPolish) {   // what each of its knobs is doing, under its label
+            char t[32];
+            if (vals[vMouth] > 0.05f) std::snprintf(t, sizeof t, "%.0f fixed", mClicks); else std::snprintf(t, sizeof t, "off");
+            Surface::text(*this, cx, y + 142, t, 11, vals[vMouth] > 0.05f ? T.accent : T.inkSoft);
+            if (vals[vBreath] > 0.05f) std::snprintf(t, sizeof t, mBreath > 0.5f ? "-%.0f dB" : "listening", mBreath); else std::snprintf(t, sizeof t, "off");
+            Surface::text(*this, cx, y + 236, t, 11, vals[vBreath] > 0.05f ? T.accent : T.inkSoft);
+            if (vals[vRide] > 0.05f) std::snprintf(t, sizeof t, "%+.1f dB", mRide); else std::snprintf(t, sizeof t, "off");
+            Surface::text(*this, cx, y + 330, t, 11, vals[vRide] > 0.05f ? T.accent : T.inkSoft);
+            return;
+        }
         if (s == sTone) return;   // its three knobs fill the tile
 
         // live readout under the big knob
@@ -336,7 +360,7 @@ private:
         int active = 0; for (int s = 0; s < kStages; ++s) active += stageOn(s) ? 1 : 0;
         char line[48];
         if (active == 0) std::snprintf(line, sizeof line, "Turn up any stage to start");
-        else std::snprintf(line, sizeof line, "%d of 8 stages working", active);
+        else std::snprintf(line, sizeof line, "%d of 9 stages working", active);
         const float cx = kBX + (120 + mw + kBW - 176 - mw) * 0.5f;
         Surface::text(*this, cx, my + 2, line, 13, T.ink, true);
         Surface::text(*this, cx, my + 22, "10 ms latency, reported to your DAW", 11, T.inkSoft);

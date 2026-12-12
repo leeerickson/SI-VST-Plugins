@@ -63,8 +63,11 @@ jobs:
           si_orbit|SI Orbit
           si_leveler|SI Leveler
           si_limiter|SI Limiter
+          si_meter|SI Meter
           si_harmony|SI Harmony
+          si_tune|SI Tune
           si_chord_sender|SI Chord Sender
+          si_talkover|SI Talkover
           si_chorus|SI Chorus
           si_flanger|SI Flanger
           si_delay|SI Delay

@@ -29,6 +29,12 @@ enum RoomParamId : uint32_t {
     rBassShelf,                      // extra bass on top of the target (dB)
     rAlign,                          // delay the nearer speaker so both arrive together
     rVerify,                         // 0 -> 1 edge: measure through the correction (Check result)
+    rDecay,                          // Bass decay: how far ringing room modes are shortened (%)
+    rWrap,                           // Surround Wrap amount (%), 0 = off
+    rWrapRear,                       // how much goes behind you (%)
+    rWrapHeight,                     // how much goes above you (%)
+    rSpkAngle,                       // speaker angle each side of centre (degrees)
+    rSeat,                           // Surround Wrap seat: 0 focused, 1 normal, 2 wide
     kRoomParamCount
 };
 
@@ -94,6 +100,12 @@ inline RoomParamInfo getRoomParamInfo(uint32_t i)
     case rBassShelf:   set("Extra Bass",   "bassshelf", "dB",   0.f,   8.f,     0.f); break;
     case rAlign:       set("Align Speakers","align",    "",     0.f,   1.f,     1.f, true); break;
     case rVerify:      set("Check Result", "verify",    "",     0.f,   1.f,     0.f, true); break;
+    case rDecay:       set("Bass Decay",   "bassdecay", "%",    0.f, 100.f,    70.f); break;
+    case rWrap:        set("Surround Wrap","wrap",      "%",    0.f, 100.f,     0.f); break;
+    case rWrapRear:    set("Wrap Behind",  "wraprear",  "%",    0.f, 100.f,    50.f); break;
+    case rWrapHeight:  set("Wrap Above",   "wrapheight","%",    0.f, 100.f,    30.f); break;
+    case rSpkAngle:    set("Speaker Angle","spkangle",  "deg",  5.f,  45.f,    30.f); break;
+    case rSeat:        set("Seat Width",   "seat",      "",     0.f,   2.f,     1.f, false, false, true); break;
     default:           set("?", "unknown", "", 0.f, 1.f, 0.f); break;
     }
     return p;

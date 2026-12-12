@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+# SI Meter - built with DPF
+
+NAME = si_meter
+
+FILES_DSP = PluginMeter.cpp
+FILES_UI  = UIMeter.cpp
+
+include ../../dpf/Makefile.plugins.mk
+
+BUILD_CXX_FLAGS += -I../../common
+
+TARGETS = vst3 clap vst2
+
+ifneq ($(WINDOWS),true)
+TARGETS += lv2_sep
+endif
+
+all: $(TARGETS)

@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Seventeen audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Twenty audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -22,7 +22,7 @@ Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy file
 - **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
 - **Click-free bypass:** the host's bypass button fades over 20 ms and stays in time with the plugin's latency, so bypassing never causes a comb-filter blip.
 - **Mono tracks:** the stereo plugins load on mono tracks as well as stereo (VST3).
-- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, SI Harmony, and SI Flanger in Through-zero mode), so tracks stay lined up.
+- **Latency reported to the host** where a plugin needs it (Voice Studio, Upmixer, SI Leveler, SI Limiter, SI Harmony, SI Tune, and SI Flanger in Through-zero mode), so tracks stay lined up.
 
 ## Audio Fixer
 
@@ -78,12 +78,24 @@ Measures each of your speakers in your room with sine sweeps and a measurement m
 - **Each speaker gets its own filters** (up to 20), placed at the exact frequency, width and depth of each problem rather than on fixed bands.
 - **Bass (below about 300 Hz) is corrected in fine detail**, because there the room's resonances dominate. Narrow cuts are allowed, while boosts are always kept broad, since narrow boosts ring and only work at one point.
 - **Above that, only broad, gentle changes are made.** The measurement uses a frequency-dependent window: about 750 ms in the deep bass, shrinking to about 6 ms in the treble, so it follows what your ears hear. The ripple from nearby reflections changes with every head movement and isn't treated as something to fix.
+- **Bass decay** shortens booming notes that keep ringing after the music stops. Each sweep also shows how long every bass resonance (room mode) below 200 Hz keeps sounding. A mode's ringing time is a property of the room, the same at every seat, so Room EQ can cancel it with a filter whose zeros sit exactly on the resonance and put back a shorter one (modal equalization). It adds no latency. The **Bass decay** knob sets how far: 0% leaves the ringing alone, 100% brings each mode down to about 0.2 s. The cut is never deeper than the peak stands out or than **Max cut**. Pink markers on the screen show each mode's ringing time before and after (for example *0.66 → 0.34 s*). It works on measurements made with this version or later. Cancelling sound with inverted copies only works like this in the bass: higher up, it only lines up within a few centimetres of the mic, so Room EQ doesn't try.
 - **Dips EQ can't fix are left alone.** Many dips are cancellations: a reflection arriving out of step with the direct sound. Boosting one wastes amplifier power and fixes nothing. Room EQ spots them (narrow, deep, or different at every mic spot), marks them on the screen and tells you about them. Moving the speakers or your seat is the fix for those.
 - **Level and timing.** If one speaker is louder, it's evened out (up to 3 dB). With **Align speakers** on (Detailed view), the nearer speaker is delayed so both arrive together. The screen tells you how many centimetres farther the other one is.
 - **It warns you** if one speaker seems wired backwards, the room was too noisy, the speakers distorted, or the mic clipped.
 - **Max boost, Max cut, Lowest note and Highest note** limit what it does. The 32 sliders in Detailed are now *your adjustments*, added on top of the automatic correction. Detailed also shows a one-line report: filters per speaker, level and delay changes, noise margin and distortion.
 
 The measurements and the correction are saved with your project. Projects saved with older versions keep their old correction until you measure again.
+
+**Surround Wrap (the Surround tab):** virtual surround on your two speakers, for one seat. Wide sounds, reverb and room ambience (the part of the mix that differs between left and right) are sent to virtual speakers beside you, behind you and above you, while the music still plays from your speakers as before. Centred sound, like voices, is untouched, and so is the mono fold-down apart from the added ambience.
+
+How it works: sound from the side or behind reaches your two ears at slightly different times and levels, and that difference is how you hear direction. Room EQ builds those cues from a model of a head, then adds crosstalk cancellation: each speaker also plays an inverted copy of what the other speaker sends, timed to arrive at your far ear just as the other speaker's sound does, so each ear gets only its own cues. This cancellation only adds up at your two ears, which is why it works for one seat.
+
+- **Surround Wrap:** how much (0% is off). **Behind** and **Above** set how much goes to those virtual speakers.
+- **Speaker angle:** how far each speaker is from straight ahead, as you see it from your seat (30° for the usual equal-sided triangle, about 10° to 15° for speakers either side of a screen). Closer-together speakers give a steadier effect.
+- **Seat:** *Focused* is strongest but needs your head centred and still; *Wide* is gentler and holds up if you lean.
+- Sit centred between the speakers, facing them. Off-centre it sounds like a wide stereo rather than surround. Height is the least reliable direction and varies from person to person.
+- It runs before the room correction, so the correction evens out the speakers it plays through, and it adds no latency to the music (the virtual speakers arrive 1 to 8 ms after it, like early reflections). The cancellation is limited to +6 dB and to 250 Hz to 7 kHz, so it never strains the speakers.
+- Surround Wrap only affects audio that goes through your DAW. The Equalizer APO export carries the room correction only.
 
 **Mic calibration:** measurement mics come with a calibration file that describes the mic's own small errors. For a Dayton Audio UMM-6, download yours from daytonaudio.com using the serial number on the mic. In Room EQ, click **Add mic file** in step 1 (or **Load mic file** in Detailed), then pick the file. Step 1 will show "Calibrated", and every measurement after that subtracts the mic's error. The file is saved with your project. It reads Dayton Audio, miniDSP UMIK, REW `.cal`/`.txt`, `.frd` and CSV files, including files with decimal commas. If the highs come out too bright or too dull after measuring, click **Flip sign** in Detailed: some makers publish the correction instead of the mic's own response.
 
@@ -122,18 +134,22 @@ Under the hood: pre-delay, then the band filter, input diffusion, an 8-line feed
 
 ## Voice Studio
 
-A complete vocal chain in one plugin. The interface is the chain itself: eight stages in signal order, each with its knob and a live readout. A stage at zero is bypassed and goes dim.
+A complete vocal chain in one plugin. The interface is the chain itself: nine stages in signal order, each with its knob and a live readout. A stage at zero is bypassed and goes dim.
 
 1. **Clean:** removes hiss, fans, hum and room noise with RNNoise (a small neural-network noise suppressor), then gates what is left between words. The same knob also turns on a rumble cut (90 Hz) and a pop control that ducks the low end when a "p" or "b" hits. The tile shows how much noise is coming off and lights a voice lamp when it hears speech.
-2. **De-ess:** softens sharp S and T sounds.
-3. **Compress:** one knob for smooth vocal leveling with automatic make-up gain.
-4. **Warmth:** gentle tube-style saturation.
-5. **Tone:** Body (low shelf), Presence (4 kHz) and Air (11 kHz shelf), each +/-6 dB.
-6. **Width:** turns a mono voice into stereo with two moving short delays added as side signal only, so the mono sum stays identical.
-7. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
-8. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
+2. **Polish:** three knobs for the clean-up an editor usually does by hand. It uses the 10 ms Voice Studio already runs behind as look-ahead, so it acts before the sound plays.
+   - **Mouth** finds lip smacks and mouth clicks (short, broadband bursts that stand well above the voice's own highs and then fall straight back) and takes the highs off for just those few milliseconds. Long S sounds and words starting from silence are left alone. The tile counts the clicks it has fixed.
+   - **Breath** spots the breaths between phrases (noisy, unvoiced and well below the speech level) and turns them down, up to 20 dB at 100%, with quick, smooth fades.
+   - **Ride** slowly rides the voice level towards a steady -20 dB before the compressor, up to 12 dB either way, so quiet and loud passages come in even. It holds its gain through pauses and breaths, so room tone isn't pulled up.
+3. **De-ess:** softens sharp S and T sounds.
+4. **Compress:** one knob for smooth vocal leveling with automatic make-up gain.
+5. **Warmth:** gentle tube-style saturation.
+6. **Tone:** Body (low shelf), Presence (4 kHz) and Air (11 kHz shelf), each +/-6 dB.
+7. **Width:** turns a mono voice into stereo with two moving short delays added as side signal only, so the mono sum stays identical.
+8. **Depth:** early reflections plus a slightly darker, quieter direct sound, to move the voice from right up close to further back.
+9. **Reverb:** a vocal room, band-limited like Mid Verb (250 Hz to 7 kHz).
 
-**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Gentle Polish, Singer: Pop Lead, Singer: Ballad, AI Vocal and AI Backing Vocals (for vocals from Suno, Higgsfield and similar: they tame the harsh 7 kHz shimmer and add life only where it's missing), Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything.
+**Presets** (pulldown in the header): Podcast Voice, Livestream Mic, Noisy Room Rescue, Video Call Cleanup, Radio Announcer, Warm Narration, Edit-Ready Voice-Over (clicks out, breaths down, level ridden), Gentle Polish, Singer: Pop Lead, Singer: Ballad, AI Vocal and AI Backing Vocals (for vocals from Suno, Higgsfield and similar: they tame the harsh 7 kHz shimmer and add life only where it's missing), Far Away (effect) and Start Fresh. A preset sets every stage but leaves your Input and Output gain alone; the label shows "Custom" once you change anything. Sessions saved before Polish existed load with it off.
 
 **Detailed** view adds Low Cut, the S frequency, compressor Attack/Release, reverb Length/Pre-delay, **Auto Air** and the output Ceiling.
 
@@ -193,7 +209,15 @@ Presets: Vocal Leveler (3:1), Broadcast Voice (4:1), Podcast Smooth (2.5:1, RMS)
 
 ### SI EQ
 High-pass and low-pass (12, 24 or 48 dB/octave Butterworth), low and high shelves, and three bells with Q from 0.1 to 18. Drag a handle on the curve for frequency and gain, scroll over a bell for its width, double-click to reset; the knobs below mirror every band.
-Presets: Telephone (300 Hz–3.4 kHz, the standard phone band), AM Radio (200 Hz–5 kHz), Broadcast Voice, Podcast Clarity, Vocal Presence, De-Mud, Add Air, Loudness Contour (equal-loudness boost for quiet listening), Smile Curve, Kick Punch, Hum Notch 60 Hz (North America) and 50 Hz (Europe/Asia) with harmonics, Rumble Filter (30 Hz).
+![SI EQ](docs/screenshots/si-eq.png)
+
+**Live spectrum:** behind the curve, what's coming in (shaded) and what's going out (line), in third octaves, tilted +3 dB per octave so a typical mix looks about level.
+
+**Dynamic bells:** give any bell a **Range** and it becomes dynamic. When its own band (the bell's frequency and width) gets louder than **Thresh**, the bell moves from its set gain by up to the Range: a minus range dips (harshness, boom, S sounds only when they happen), a plus range lifts. It starts moving at the threshold and reaches the full range 12 dB above it. **Attack** and **Release** set how fast. A dynamic bell shows its range as a bar on the curve with a ring where it is right now, and the curve moves with it. A range of 0 dB is a normal bell, exactly as before, so older sessions sound the same.
+
+**Dynamics hear** (top right): the bells listen to this track, or to any track with an **SI Chord Sender** on it, with no routing. Put SI EQ on the music, a Chord Sender on the voice (sending as Mic, Host, Guest or Voice), and a dynamic bell at 2.5 kHz dips the music only while someone talks.
+
+Presets: Telephone (300 Hz–3.4 kHz, the standard phone band), AM Radio (200 Hz–5 kHz), Broadcast Voice, Podcast Clarity, Vocal Presence, De-Mud, Add Air, Loudness Contour (equal-loudness boost for quiet listening), Smile Curve, Kick Punch, Hum Notch 60 Hz (North America) and 50 Hz (Europe/Asia) with harmonics, Rumble Filter (30 Hz), and dynamic ones: De-Harsh, Tame Boom, Soft De-Ess and Room for the Voice.
 
 ## SI Orbit
 
@@ -233,6 +257,22 @@ A transparent brickwall limiter for the very end of the chain. **Nothing passes 
 - It looks 2 ms ahead, and its peak detector checks 8 points between every two samples. The latency (about 2.3 ms) is reported to your host or OBS.
 
 Tested against an independent 16× oversampled meter: driven up to 16 dB into the ceiling, the true peak stays at least 0.05 dB under it. That includes a test tone whose real peak is 3 dB above its samples.
+
+## SI Meter
+
+![SI Meter](docs/screenshots/si-meter.png)
+
+A loudness meter for checking a mix, a podcast or a stream before it goes out. Put it **last**, after SI Limiter. The audio passes through untouched.
+
+- **Check against** (header) picks what you're delivering to, and the meter tells you whether you hit it: **Streaming** (-14 LUFS, Spotify, YouTube and Tidal), **Apple Music** (-16), **Podcast** (-16), **EBU R128** (-23, European TV and radio, ±0.5 LU), **US A/85** (-24 LKFS, US TV, ±2 dB, peaks under -2 dBTP), **Live Event** (-18) or **Custom** (your own target and ceiling, with the two knobs).
+- **Integrated** is the loudness of everything since you started: the number delivery specs ask for. The verdict underneath says *On target*, how many LU too loud or quiet, or *Peaks over* if the true peak went past the ceiling.
+- **Short-term** (3 s), **Momentary** (400 ms), **Loudness range** (how far apart the quiet and loud parts are, in LU) and **True peak max** (with the peaks between samples, like SI Limiter).
+- **The screen** scrolls the last two minutes of short-term and momentary loudness against the target band.
+- **Spectrum** in 1/3 octaves, and **Stereo correlation**: +1 is mono, around 0 is very wide, and below 0 means parts of the mix cancel when played in mono.
+- **Players will turn it** shows what YouTube, Spotify and Apple Music do to your track when they normalise it. YouTube only turns loud tracks down. Spotify and Apple Music also turn quiet ones up, but only as far as the peaks allow.
+- **Restart on play** (on by default) starts the integrated reading over whenever your DAW starts playing. In OBS, or to start over by hand, click **Reset**.
+
+It measures the standard way (ITU-R BS.1770-4 and EBU R128: K-weighting, gated integrated loudness, and loudness range per EBU Tech 3342). Tested with the EBU's own test signals: Tech 3341 cases 1 to 4 read within 0.04 LU of -23 LUFS and Tech 3342 cases 1 to 4 give the exact loudness range, at 44.1, 48 and 96 kHz.
 
 ## SI Harmony
 
@@ -294,15 +334,57 @@ How it works: it tracks the lead's pitch, and a harmony note is chosen from the 
 
 It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
 
+## SI Tune
+
+![SI Tune](docs/screenshots/si-tune.png)
+
+Pitch correction for a vocal. It hears the note you're singing, picks the note you meant, and moves you onto it, from barely-there to the hard, stepped effect.
+
+- **Key** (Auto, or C to B) and **Scale** (Chromatic, Major, Minor, Major and Minor Pentatonic, Blues, Harmonic Minor, or Custom). Auto takes the key from the music track when there is one, otherwise from the notes you've sung so far (it needs a couple of seconds of singing). Pick a minor-type scale with Auto and it uses the relative minor of a major key it hears, and the other way round.
+- **Tune to:** **Key & Scale**; **MIDI Notes** (hold notes on a MIDI track routed to SI Tune and the voice goes to them; between them it uses the key); or **Chords** from a music track on the sidechain or from an **SI Chord Sender** chosen in **Chords from**: a chord tone wins whenever you're within a semitone of one, the key's scale otherwise.
+- **Keyboard:** lights the notes it tunes to right now and outlines the one it's aiming for. Click a key to make your own set (it switches to Custom, starting from the notes that were lit).
+- **Speed:** how fast it pulls you onto the note. 0 ms snaps straight there (the robotic, stepped sound); 20 to 60 ms is tight but natural; 100 ms and up lets slides and note starts through.
+- **Amount:** how far it pulls (100% = right on the note). **Keep Vibrato:** at 100% only the centre of each note is moved, so your vibrato stays; at 0% the pitch is held flat on the note. **Mix:** blends in the untouched voice.
+- **Screen:** the last six seconds of your pitch (thin line) and the tuned pitch (bright line) over lanes for the allowed notes, the note it's aiming for, how many cents it's pulling, the key in use and the chord it hears.
+- **Presets:** Natural, Gentle Touch-up, Tight Pop, Backing Vocals, Live Stream Singer, Hard Tune (effect) and Subtle Blend. Presets change the feel only, never your key, scale, notes or routing.
+
+How it works: the same pitch tracker as SI Harmony (YIN), then the voice is rebuilt one vocal cycle at a time (PSOLA) at the new pitch. Formants stay put, so the voice keeps its size, and stereo vocals stay stereo. S, T and breath sounds pass through untouched. It looks 55 ms ahead, reported to your host so tracks stay lined up; that's fine for mixing and streams with the delay compensated, but too much to monitor through while singing. It uses about 1% of one CPU core, a little more while it listens to music for chords.
+
+Tests (`make test`): notes 30 to 40 cents off land within 0.1 cent at 44.1, 48 and 96 kHz; Amount 50% does half; F# in C major goes to G and a Custom set to its note; a new note is reached within 45 ms; vibrato is kept (100%) or flattened (0%); MIDI and chord following pick the right notes; Auto finds an A minor tune from the voice and G major from music; noise and Mix 0% pass bit-exact.
+
 ## SI Chord Sender
 
 ![SI Chord Sender](docs/screenshots/si-chord-sender.png)
 
-The partner to SI Harmony. Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony.
+The partner to SI Harmony, SI Talkover and SI Tune (Chords). Put it on the track you want SI Harmony to follow and choose a name in **Send as** (Music, Full Mix, Piano, Keys, Acoustic or Electric Guitar, Bass, Strings, Pads, Synth, Organ, Band, or Track A to D). Then choose that name under **Listen to** in SI Harmony. For SI Talkover, put it on your mic and choose **Mic**, **Host**, **Guest** or **Voice**.
 
 - The audio passes through untouched, with no latency.
 - It shows the chord and key it hears on its track, the track level, and a green light when an SI Harmony is listening.
 - It shares the track over the computer's shared memory, so it works across tracks, buses and even plugin sandboxes on the same computer. If two senders use the same name, SI Harmony follows the first one.
+
+## SI Talkover
+
+![SI Talkover](docs/screenshots/si-talkover.png)
+
+Keeps every word clear over a music bed without turning the music down. Put it on the **music**. While someone talks, it cuts the music only in the frequency bands where the voice is, by just enough to keep the words on top. The beat, the bass and the cymbals carry on, and the music comes back as soon as the talking stops.
+
+**Where the voice comes from (Voice from):**
+- **An SI Chord Sender on the mic (no routing, works in OBS):** add SI Chord Sender to your mic (in OBS: right-click the mic source, then Filters, then VST 2.x Plug-in) and set its **Send as** to **Mic** (or Host, Guest, Voice). Then pick that name in SI Talkover's **Voice from**. The screen says *Hearing "Mic"* when it's connected. Two hosts? Give each mic its own name and use one SI Talkover per music source.
+- **Sidechain:** in a DAW, route the voice track to SI Talkover's sidechain input and pick **Sidechain**.
+
+**The controls:**
+- **Amount:** the most it will cut any band (9 dB by default).
+- **Clarity:** how far the voice should sit above the music in each band. More is clearer, less keeps more of the music.
+- **Duck:** an extra drop of the whole music bed while talking, like a classic radio ducker. Set Amount to 0 and Duck to 10–12 dB for exactly that.
+- **Voice above:** how loud the mic must be to count as talking, so room noise and keyboard clicks don't trigger it.
+- **Attack** and **Release:** how fast the music steps back when you start talking, and how slowly it comes back.
+- **Hear removed:** plays only what Talkover takes out of the music.
+
+**The screen:** six bands of the music from 200 Hz to 6.4 kHz, with the voice's level in each as a line, and the bite taken out for it in red. On the right: whether someone is talking, where the voice comes from, and the last ten seconds of how far the music stepped back.
+
+**Presets:** Podcast Music Bed, Livestream Music, Video Voice-over, Gentle, Strong, Event Announcer, Radio DJ Duck and Start Fresh. Presets leave Voice from alone. No latency.
+
+Tested: with a voice and music at similar levels, the music's 800 Hz and 1.6 kHz bands drop 8–9 dB while talking and the bass under 100 Hz stays within 0.3 dB. With the voice already 25 dB over the music it cuts under 0.1 dB, and two seconds after the talking stops it's back within 0.2 dB.
 
 ## Building
 
@@ -316,6 +398,6 @@ make                         # native build (Linux)
 make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64-w64-mingw32-ar WINDRES=x86_64-w64-mingw32-windres
 ```
 
-Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
+Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose, SI Meter amber to cyan, SI Talkover periwinkle to pink, SI Tune turquoise to coral). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
 
 Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer, a zip and the three app modules (`si-audio-fixer.wasm`, `si-mid-verb.wasm`, `si-room-eq.wasm`, which the Recital Show Player offers as an effects update). That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).

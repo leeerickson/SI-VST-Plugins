@@ -1,12 +1,15 @@
 // Voice Studio: a complete vocal chain.
 //
 //  in -> input gain -> Clean (rumble cut, pop control, RNNoise noise removal)
+//     -> Polish (Mouth: lip smacks and clicks, Breath: breaths turned down, Ride: slow leveling)
 //     -> De-ess -> Compress -> Warmth -> Tone (body / presence / air)
 //     -> Width (mono-safe doubler) -> Depth (early reflections, distance)
 //     -> Reverb (band-limited room) -> output gain -> limiter
 //
 // RNNoise works on 10 ms frames (480 samples), so the whole plugin runs 480 samples
-// late and reports that latency; everything else is zero-latency.
+// late and reports that latency; everything else is zero-latency. Polish uses that same
+// delay as look-ahead: it listens to the voice as it comes in and acts on it 10 ms later,
+// so a click is caught from its very start and a breath's frame is known before it plays.
 #pragma once
 #include "DspCommon.hpp"
 #include "MidVerbDSP.hpp"
@@ -27,6 +30,9 @@ enum VoiceParam : uint32_t {
     vAutoAir,   // 1.6: harmonics added only when the voice is dull (after the bitwize-music polish stage, CC0)
     // meters
     vNoiseRed, vVoice, vCompGR, vDeessGR, vPopGR, vInLvl, vOutLvl,
+    // 1.10: the Polish stage (appended so saved sessions keep their settings)
+    vMouth, vBreath, vRide,
+    vClicks, vBreathGR, vRideGain,   // meters
     kVoiceParamCount
 };
 
@@ -61,6 +67,12 @@ inline VoiceParamInfo getVoiceParamInfo(uint32_t i) {
     case vPopGR:       return { "Pop GR",      "pop_gr",   "dB",   0.f,  24.f,    0.f, false, true };
     case vInLvl:       return { "Input Level", "in_lvl",   "dB", -60.f,   6.f,  -60.f, false, true };
     case vOutLvl:      return { "Output Level","out_lvl",  "dB", -60.f,   6.f,  -60.f, false, true };
+    case vMouth:       return { "Mouth",       "mouth",    "%",    0.f, 100.f,    0.f, false, false };
+    case vBreath:      return { "Breath",      "breath",   "%",    0.f, 100.f,    0.f, false, false };
+    case vRide:        return { "Ride",        "ride",     "%",    0.f, 100.f,    0.f, false, false };
+    case vClicks:      return { "Clicks Removed","clicks", "",     0.f, 1e6f,     0.f, false, true };
+    case vBreathGR:    return { "Breath GR",   "breath_gr","dB",   0.f,  30.f,    0.f, false, true };
+    case vRideGain:    return { "Ride Gain",   "ride_gain","dB", -12.f,  12.f,    0.f, false, true };
     }
     return { "?", "unknown", "", 0.f, 1.f, 0.f, false, false };
 }
@@ -74,6 +86,8 @@ public:
 
     float params[kVoiceParamCount] = {};
     float mNoiseRed = 0.f, mVoice = 0.f, mCompGR = 0.f, mDeessGR = 0.f, mPopGR = 0.f, mIn = -60.f, mOut = -60.f;
+    float mClicks = 0.f, mBreathGR = 0.f, mRideGain = 0.f;
+    static constexpr float kRideTarget = -20.f;   // Ride levels voiced speech toward -20 dBFS RMS
 
     VoiceStudioEngine() {
         for (uint32_t i = 0; i < kVoiceParamCount; ++i) params[i] = getVoiceParamInfo(i).def;
@@ -106,6 +120,11 @@ public:
         }
         popDetLo.reset(); popDetHi.reset(); deDet.reset(); aaHi.reset(); aaMidHP.reset(); aaMidLP.reset(); aaEnvHi = aaEnvMid = 0; aaGain = 0; aaLvl = 0;
         framePos = 0; dpos = 0;
+        for (int i = 0; i < kFrame; ++i) mouthGain[i] = 1.f;
+        for (int c = 0; c < 2; ++c) { mouthLP[c].reset(); mouthHP[c].reset(); }
+        mouthDet.reset(); fz.reset(); clickFast = clickSlow = clickVH = 0.f; mouthDetVH.reset(); clickLen = 0; clickGap = 0; inClick = false; mouthAfter = 0; clicks = 0;
+        fSum = 0; fZc = 0; fPrev = 0.f; spk = -60.f; breathFrame = false; breathG = 1.f; breathRun = 0;
+        rideMs = 0; rideHave = false; rideTgt = 0.f; rideG = 0.f;
         popEnvLo = popEnvHi = 0.f; popGr = 0.f;
         deEnvHF = deEnvFull = 0.f; deGr = 0.f;
         compEnv = 0.f; compGr = 0.f; limGain = 1.f;
@@ -148,7 +167,10 @@ public:
         gateA = (float)std::exp(-1.0 / (fs_ * 0.003)); gateR = (float)std::exp(-1.0 / (fs_ * 0.180));
         const double lfoInc = 2 * kPi / fs_;
 
-        float pkIn = 0, pkOut = 0, maxComp = 0, maxDe = 0, maxPop = 0;
+        float pkIn = 0, pkOut = 0, maxComp = 0, maxDe = 0, maxPop = 0, maxBreath = 0;
+        const float mouth = params[vMouth] * 0.01f, breath = params[vBreath] * 0.01f, ride = params[vRide] * 0.01f;
+        const float brDown = (float)std::exp(-1.0 / (fs_ * 0.040)), brUp = (float)std::exp(-1.0 / (fs_ * 0.003));
+        const float rdDown = (float)std::exp(-1.0 / (fs_ * 0.15)), rdUp = (float)std::exp(-1.0 / (fs_ * 0.30));
 
         for (uint32_t i = 0; i < n; ++i) {
             const float gi = sIn.next();
@@ -176,12 +198,32 @@ public:
             const float cm = sClean.next();
             // voice-gated residual: between words, push what is left down further
             gateGain = gateTgt > gateGain ? gateTgt + (gateGain - gateTgt) * gateA : gateTgt + (gateGain - gateTgt) * gateR;
+            // Polish listens to the voice as it arrives (10 ms ahead of what plays)
+            const float gMouth = mouthGain[framePos];
+            listenPolish(0.5f * (x[0] + x[1]), mouth, breath, ride);
             for (int c = 0; c < 2; ++c) {
                 inBuf[c][framePos] = x[c];
                 const float wet = outBuf[c][framePos] * gateGain, dry = dryBuf[c][framePos];
                 x[c] = dry + cm * (wet - dry);
             }
-            if (++framePos == kFrame) { runFrames(clean > 0.f); framePos = 0; }
+            if (++framePos == kFrame) { runFrames(clean > 0.f); analyzeFrame(breath, ride); framePos = 0; }
+
+            // ---- Polish: Mouth (clicks lose their highs for a moment), Breath, Ride ----
+            if (mouth > 0.f) {
+                const float mix = std::min(1.f, mouth * 20.f);
+                for (int c = 0; c < 2; ++c) { const float sp = mouthLP[c].process(x[c]) + gMouth * mouthHP[c].process(x[c]); x[c] += mix * (sp - x[c]); }
+            }
+            if (breath > 0.f || breathG < 0.999f) {
+                const float tgt = breathFrame ? dbToGain(-20.f * breath) : 1.f;
+                breathG = tgt < breathG ? tgt + (breathG - tgt) * brDown : tgt + (breathG - tgt) * brUp;
+                x[0] *= breathG; x[1] *= breathG;
+                maxBreath = std::max(maxBreath, -gainToDb(breathG));
+            }
+            if (ride > 0.f || std::fabs(rideG) > 0.01f) {
+                rideG = rideTgt + (rideG - rideTgt) * (rideTgt < rideG ? rdDown : rdUp);
+                const float g = dbToGain(rideG);
+                x[0] *= g; x[1] *= g;
+            }
 
             // ---- De-ess (split band, ratio-based detection) ----
             if (deMix > 0.f) {
@@ -310,6 +352,7 @@ public:
         mIn = std::max(-60.f, gainToDb(pkIn)); mOut = std::max(-60.f, gainToDb(pkOut));
         mCompGR = maxComp; mDeessGR = maxDe; mPopGR = maxPop;
         mVoice = frameVad; mNoiseRed = nrSmooth;
+        mClicks = (float)clicks; mBreathGR = maxBreath; mRideGain = rideG;
     }
 
 private:
@@ -336,6 +379,100 @@ private:
     float brightnessDb() const { return 10.f * std::log10((aaEnvHi + 1e-12f) / (aaEnvMid + 1e-12f)); }
     float autoAirGain() const { return aaGain; }
   private:
+    // ---- Polish ----
+    // Mouth: a click is a burst of highs (over 3 kHz) far above the last 80 ms of peaks, that ends within
+    // a few ms. Once it has ended, the gains for its samples (still 10 ms from playing) are pulled
+    // down, with 1 ms fades, so only the click's highs dip; vowels and longer S sounds don't qualify.
+    float mouthGain[kFrame];
+    LR4 mouthLP[2], mouthHP[2];   // split at 2.5 kHz; the two halves add back up flat
+    Biquad mouthDet, mouthDetVH, fz;
+    float clickFast = 0, clickSlow = 0, clickVH = 0;
+    int clickLen = 0, clickGap = 0, mouthAfter = 0;
+    bool inClick = false;
+    uint64_t clicks = 0; float clickPre = 0.f;
+    // Breath and Ride work in 10 ms frames: level (above 100 Hz), and zero crossings (noisy or voiced)
+    double fSum = 0; int fZc = 0; float fPrev = 0;
+    float spk = -60.f;                 // the speech level, a slowly falling peak of voiced frames
+    bool breathFrame = false; float breathG = 1.f; int breathRun = 0;
+    double rideMs = 0; bool rideHave = false; float rideTgt = 0, rideG = 0;
+
+    void listenPolish(float m, float mouth, float breath, float ride) {
+        // fresh gain for the sample arriving now; a click that is still going holds it down
+        float g = 1.f;
+        const int fade = std::max(8, (int)(fs_ * 0.001));
+        if (mouthAfter > 0) { g = depthOf(mouth) + (1.f - depthOf(mouth)) * (1.f - (float)mouthAfter / fade); --mouthAfter; }
+        mouthGain[framePos] = g;
+        if (mouth > 0.f) {
+            const float hp = mouthDet.process(m), a = std::fabs(hp), av = std::fabs(mouthDetVH.process(m));
+            const float fA = (float)std::exp(-1.0 / (fs_ * 0.0001)), fR = (float)std::exp(-1.0 / (fs_ * 0.0005)), sR = (float)std::exp(-1.0 / (fs_ * 0.080));
+            clickFast = a > clickFast ? fA * clickFast + (1 - fA) * a : fR * clickFast + (1 - fR) * a;
+            clickVH = av > clickVH ? fA * clickVH + (1 - fA) * av : fR * clickVH + (1 - fR) * av;
+            // the background is the recent peaks, not the average: a voice's highs come in sharp pulses
+            // (one per vocal cycle), so only something well above the last 80 ms of peaks is a click
+            const float thrDb = 13.f - 5.f * mouth;
+            // ...and a click is broadband: it reaches past 7 kHz nearly as strongly. The highs of a voiced
+            // sound fall away well before that, so a vowel starting from silence doesn't count.
+            const bool hot = clickFast > 0.003f && gainToDb(clickFast + 1e-9f) - gainToDb(clickSlow + 1e-6f) > thrDb
+                             && clickVH > 0.35f * clickFast;
+            const float capped = std::min(clickFast, 1.03f * clickSlow + 2e-5f);   // rises 0.25 dB a sample at most: a click barely moves it
+            clickSlow = capped > clickSlow ? capped : sR * clickSlow + (1 - sR) * capped;
+            const int maxLen = std::min((int)(fs_ * 0.006), kFrame - 3 * fade);
+            if (hot) { if (!inClick) { inClick = true; clickLen = 0; clickPre = clickSlow; } ++clickLen; clickGap = 0; }
+            else if (inClick && ++clickGap < fade) ++clickLen;   // a dip inside one click: keep going
+            else if (inClick) {
+                inClick = false;
+                clickLen -= clickGap - 1;
+                // a click is over when the highs fall back to where they were; a sound that starts and keeps going isn't one
+                const bool settled = clickFast < 2.f * clickPre + 1e-4f;
+                if (clickLen <= maxLen && settled) {   // a click: dip its samples (and 1 ms either side) before they play
+                    ++clicks;
+                    const float d = depthOf(mouth);
+                    const int span = clickLen + clickGap + fade;
+                    for (int k = 1; k <= span + fade && k < kFrame; ++k) {
+                        float v = d;
+                        if (k > span) v = d + (1.f - d) * (float)(k - span) / fade;   // fade in before it
+                        float& slot = mouthGain[(framePos - k + kFrame) % kFrame];
+                        slot = std::min(slot, v);
+                    }
+                    mouthGain[framePos] = std::min(mouthGain[framePos], d);
+                    mouthAfter = fade;                                          // and fade back out after it
+                }
+            }
+        }
+        // frame features for Breath and Ride
+        if (breath > 0.f || ride > 0.f) {
+            const float y = fz.process(m);
+            fSum += (double)y * y;
+            if ((y > 0.f) != (fPrev > 0.f) && std::fabs(y - fPrev) > 1e-4f) ++fZc;
+            fPrev = y;
+        }
+    }
+    static float depthOf(float mouth) { return dbToGain(-24.f * mouth); }
+
+    // after each 10 ms frame has arrived: is it a breath, and where should Ride take the voice?
+    void analyzeFrame(float breath, float ride) {
+        const float lvl = 10.f * std::log10((float)(fSum / kFrame) + 1e-12f);
+        const float zcHz = fZc * (float)fs_ / (2.f * kFrame);
+        fSum = 0; fZc = 0;
+        const bool voiced = lvl > -60.f && zcHz < 1100.f && lvl > spk - 30.f;
+        if (voiced) spk = std::max(lvl, spk);
+        else spk = std::max(-60.f, spk - 0.01f);   // falls 1 dB a second between phrases
+        // a breath: noisy (no pitch), well under the speech, but not silence
+        const bool noisy = zcHz > 1100.f && zcHz < 6000.f;
+        const bool cand = breath > 0.f && noisy && lvl < spk - 10.f && lvl > spk - 50.f && lvl > -75.f;
+        breathRun = cand ? breathRun + 1 : 0;
+        breathFrame = cand;
+        // Ride: follow the level of voiced frames over about 0.4 s; hold through pauses and breaths
+        if (ride > 0.f && voiced && !cand) {
+            const double p = std::pow(10.0, lvl / 10.0);
+            if (!rideHave) { rideMs = p; rideHave = true; }
+            else rideMs += (p - rideMs) * (1.0 - std::exp(-(double)kFrame / (fs_ * 0.4)));
+            const float sl = 10.f * std::log10((float)rideMs + 1e-12f);
+            rideTgt = ride * std::max(-12.f, std::min(12.f, kRideTarget - sl));
+        }
+        if (ride <= 0.f) { rideTgt = 0.f; rideHave = false; }
+    }
+
     std::vector<float> dly[2];
     size_t dpos = 0;
     double lfoPh = 0;
@@ -400,6 +537,10 @@ private:
             keep(warmDC[c], [&](Biquad& b) { b.highpass(fs_, 12.0, kSqrtHalf); });
             keep(depthLP[c], [&](Biquad& b) { b.lowpass(fs_, 5500.0, kSqrtHalf); });
         }
+        for (int c = 0; c < 2; ++c) { mouthLP[c].updLowpass(fs_, 2500.0); mouthHP[c].updHighpass(fs_, 2500.0); }
+        keep(mouthDet, [&](Biquad& b) { b.highpass(fs_, 3000.0, kSqrtHalf); });
+        keep(mouthDetVH, [&](Biquad& b) { b.highpass(fs_, std::min(7000.0, fs_ * 0.3), kSqrtHalf); });
+        keep(fz, [&](Biquad& b) { b.highpass(fs_, 100.0, kSqrtHalf); });
         keep(popDetLo, [&](Biquad& b) { b.lowpass(fs_, 120.0, kSqrtHalf); });
         keep(popDetHi, [&](Biquad& b) { b.highpass(fs_, 300.0, kSqrtHalf); });
         keep(deDet, [&](Biquad& b) { b.highpass(fs_, std::min((double)params[vDeessFreq], fs_ * 0.4), kSqrtHalf); });

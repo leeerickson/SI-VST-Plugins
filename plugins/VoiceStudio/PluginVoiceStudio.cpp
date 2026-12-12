@@ -65,6 +65,9 @@ protected:
         case vPopGR:    return engine.mPopGR;
         case vInLvl:    return engine.mIn;
         case vOutLvl:   return engine.mOut;
+        case vClicks:   return engine.mClicks;
+        case vBreathGR: return engine.mBreathGR;
+        case vRideGain: return engine.mRideGain;
         }
         if (index == kVoiceParamCount) return bypass.isOn() ? 1.f : 0.f;
         if (index >= kVoiceParamCount) return 0.f;

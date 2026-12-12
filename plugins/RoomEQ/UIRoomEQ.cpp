@@ -33,14 +33,20 @@ enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal =
 using afx::sweep::kGridN;
 namespace rf = afx::roomfit;
 
-static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
+static constexpr float kSwX = 738, kSwY = 22, kSwW = 198, kSwH = 32;   // Simple / Detailed / Surround
+// Surround page: the room picture (left) and the controls (right)
+static constexpr float kSrX = 24, kSrY = 70, kSrW = 584, kSrH = 514;
+static constexpr float kSpX = 624, kSpY = 70, kSpW = 312, kSpH = 514;
+static constexpr float kSeatX = 648, kSeatY = 404, kSeatW = 264, kSeatH = 30;
 // mic picker (step 1) and its pop-up list
 static constexpr float kPickY = 124, kPickW = 256, kPickH = 32, kItemH = 30, kListW = 340;
 static constexpr float kMicPickX = 44, kSpkPickX = 352;
 // simple-view chart
 static constexpr float kChX = 24, kChY = 216, kChW = 912, kChH = 262;
 // target picker (simple view, bottom left)
-static constexpr float kTgX = 92, kTgY = 488, kTgW = 270, kTgH = 30;
+static constexpr float kTgX = 92, kTgY = 488, kTgW = 228, kTgH = 30;
+// bottom-left messages wrap at this many characters, to stay clear of the knobs
+static constexpr size_t kMsgChars = 44;
 // detailed-view sliders
 static constexpr float kEqX = 74.f, kEqStep = 27.4f, kEqY = 272.f, kEqH = 256.f;
 
@@ -52,7 +58,7 @@ static std::vector<Preset> roomPresets() {
         { "Desk Speakers",         "natural, small woofers",  { {rTarget,1}, {rLowLimit,60},  {rHighLimit,16000}, {rMaxBoost,4}, {rMaxCut,12}, {rAmount,100} } },
         { "Laptop / Tiny Speakers","no bass chasing",         { {rTarget,1}, {rLowLimit,120}, {rHighLimit,14000}, {rMaxBoost,3}, {rMaxCut,12}, {rAmount,80} } },
         { "Living Room Hi-Fi",     "warm, full lows",         { {rTarget,2}, {rLowLimit,30},  {rHighLimit,16000}, {rMaxBoost,6}, {rMaxCut,15}, {rAmount,100}, {rBassShelf,2} } },
-        { "Boomy Room Fix",        "tames bass build-up",     { {rTarget,1}, {rLowLimit,25},  {rHighLimit,16000}, {rMaxBoost,2}, {rMaxCut,18}, {rAmount,100} } },
+        { "Boomy Room Fix",        "tames bass build-up",     { {rTarget,1}, {rLowLimit,25},  {rHighLimit,16000}, {rMaxBoost,2}, {rMaxCut,18}, {rAmount,100}, {rDecay,100} } },
         { "Cuts Only",             "never boosts, safest",    { {rTarget,1}, {rMaxBoost,0}, {rMaxCut,12} } },
         { "Gentle Touch",          "light correction",        { {rTarget,1}, {rMaxBoost,3}, {rMaxCut,8}, {rAmount,60} } },
         { "Start Fresh",           "back to defaults",        { } },
@@ -79,21 +85,28 @@ public:
         menu.list = roomPresets();
         menu.place(300, 22, 280, 36, 400);
         for (uint32_t i = 0; i < kRoomParamCount; ++i) defs[i] = getRoomParamInfo(i).def;
-        for (uint32_t p : { (uint32_t)rTarget, (uint32_t)rLowLimit, (uint32_t)rHighLimit, (uint32_t)rMaxBoost, (uint32_t)rMaxCut, (uint32_t)rAmount, (uint32_t)rBassShelf })
+        for (uint32_t p : { (uint32_t)rTarget, (uint32_t)rLowLimit, (uint32_t)rHighLimit, (uint32_t)rMaxBoost, (uint32_t)rMaxCut, (uint32_t)rAmount, (uint32_t)rBassShelf, (uint32_t)rDecay })
             settable[p] = true;
         surf.onEdit   = [this](uint32_t p, bool s)  { editParameter(p, s); };
         surf.onButton = [this](uint32_t id) { buttonPressed(id); };
 
         // always visible
-        surf.add(kToggle, rEqOn, 600, 26, 150, 24, "Correction on", roomDesc(rEqOn), T.accent, 0);
+        surf.add(kToggle, rEqOn, 586, 26, 146, 24, "Correction on", roomDesc(rEqOn), T.accent, 0);
+
+        // ---- surround page ----
+        surf.add(kKnob, rWrap,       kSpX + kSpW * 0.5f, 168, 34, 0, "Surround Wrap", roomDesc(rWrap), T.accent2, 3);
+        surf.add(kKnob, rWrapRear,   kSpX + 62,  300, 22, 0, "Behind", roomDesc(rWrapRear), T.accent, 3);
+        surf.add(kKnob, rWrapHeight, kSpX + 156, 300, 22, 0, "Above", roomDesc(rWrapHeight), T.accent, 3);
+        surf.add(kKnob, rSpkAngle,   kSpX + 250, 300, 22, 0, "Speaker angle", roomDesc(rSpkAngle), T.ink, 3);
 
         // ---- simple view ----
         surf.add(kToggle, rTestNoise, 352, 162, 200, 26, "Play test noise", roomDesc(rTestNoise), T.onAir, 1);
         surf.add(kButton, kBtnMeasure, 662, 132, 250, 42, "Measure my room", roomDesc(rMeasure), T.accent, 1);
         surf.add(kButton, kBtnAddSpot, 806, 90, 112, 26, "+ Add a spot", roomDesc(rMeasure), T.accent, kHidden);
-        surf.add(kKnob, rBassShelf,  412, 532, 22, 0, "Extra bass", roomDesc(rBassShelf), T.accent, 1);
-        surf.add(kKnob, rAmount,     494, 532, 22, 0, "Strength", roomDesc(rAmount), T.accent, 1);
-        surf.add(kKnob, rOutputTrim, 576, 532, 22, 0, "Output",   roomDesc(rOutputTrim), T.ink, 1);
+        surf.add(kKnob, rDecay,      356, 532, 22, 0, "Bass decay", roomDesc(rDecay), T.accent, 1);
+        surf.add(kKnob, rBassShelf,  432, 532, 22, 0, "Extra bass", roomDesc(rBassShelf), T.accent, 1);
+        surf.add(kKnob, rAmount,     508, 532, 22, 0, "Strength", roomDesc(rAmount), T.accent, 1);
+        surf.add(kKnob, rOutputTrim, 584, 532, 22, 0, "Output",   roomDesc(rOutputTrim), T.ink, 1);
         surf.add(kButton, kBtnVerify, 620, 514, 156, 32, "Check result", roomDesc(rVerify), T.accent, 1);
         surf.add(kButton, kBtnExportApo, 788, 514, 148, 32, "Use in all of Windows", roomDesc(rEqOn), T.accent, 1);
         surf.add(kButton, kBtnResetEq, 788, 554, 148, 28, "Clear correction", roomDesc(rEqOn), T.quiet, 1);
@@ -204,6 +217,7 @@ protected:
             if (changed) repaint();
         }
         if (status == kStatusAnalysing) repaint();
+        if (surf.page == 3 && vals[rWrap] > 0.f) repaint();   // the virtual speakers pulse
         pollResults();
     }
 
@@ -213,9 +227,9 @@ protected:
         background(*this, W, H);
         surf.grain(*this);
         pluginLogo(*this, 16, 40, "ROOM", "EQ", kGlyphRoom);
-        Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
+        drawViewSwitch();
 
-        if (surf.page == 1) drawSimple(); else drawDetailed();
+        if (surf.page == 1) drawSimple(); else if (surf.page == 2) drawDetailed(); else drawSurround();
         surf.draw(*this);
         if (surf.page == 1) drawMeasureProgress();
         if (surf.page == 1 && openPicker >= 0) drawPickerList(openPicker);
@@ -267,7 +281,13 @@ protected:
             return true;
         }
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
-            surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
+            surf.page = 1 + std::min(2, (int)((x - kSwX) / (kSwW / 3.0)));
+            repaint(); return true;
+        }
+        if (surf.page == 3 && ev.press && ev.button == 1 && x >= kSeatX && x <= kSeatX + kSeatW && y >= kSeatY && y <= kSeatY + kSeatH) {
+            const int v = std::min(2, (int)((x - kSeatX) / (kSeatW / 3.0)));
+            vals[rSeat] = (float)v;
+            editParameter(rSeat, true); setParameterValue(rSeat, (float)v); editParameter(rSeat, false);
             repaint(); return true;
         }
         if (surf.mouse(ev.button, ev.press, x, y, ev.mod, ev.time)) { repaint(); return true; }
@@ -369,7 +389,7 @@ private:
 
     static bool affectsFit(uint32_t p)
     {
-        return p == rTarget || p == rLowLimit || p == rHighLimit || p == rMaxBoost || p == rMaxCut || p == rBassShelf || p == rAlign;
+        return p == rTarget || p == rLowLimit || p == rHighLimit || p == rMaxBoost || p == rMaxCut || p == rBassShelf || p == rAlign || p == rDecay;
     }
 
     rf::Settings fitSettings() const
@@ -380,6 +400,7 @@ private:
         st.target = (int)std::lround(vals[rTarget]);
         st.bassShelfDb = vals[rBassShelf];
         st.align = vals[rAlign] > 0.5f;
+        st.decay = vals[rDecay] * 0.01f;
         return st;
     }
 
@@ -633,22 +654,31 @@ private:
         Surface::text(*this, 32, kTgY + kTgH * 0.5f + 1, "Target", 13, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
         drawTargetPicker();
         if (!exportMsg.empty())
-            Surface::text(*this, 32, 562, exportMsg.c_str(), 12, msgIsHint ? T.ink : (exportOk ? T.band[2] : T.onAir), true, ALIGN_LEFT | ALIGN_MIDDLE);
+            drawMessage(exportMsg, msgIsHint ? T.ink : (exportOk ? T.band[2] : T.onAir), true);
         else {
             bool warn = false;
             const std::string a = advice(warn);
-            if (!a.empty()) {   // two short lines so it stays clear of the knobs
-                std::string l1 = a, l2;
-                if (a.size() > 52) {
-                    size_t cut = a.rfind(". ", 52);
-                    if (cut == std::string::npos) cut = a.rfind(' ', 52); else cut += 1;
-                    l1 = a.substr(0, cut); l2 = a.substr(cut + 1);
-                }
-                const Color c = warn ? T.onAir : T.ink;
-                Surface::text(*this, 32, l2.empty() ? 556 : 547, l1.c_str(), 12, c, true, ALIGN_LEFT | ALIGN_MIDDLE);
-                if (!l2.empty()) Surface::text(*this, 32, 565, l2.c_str(), 12, Color(c, T.well, 0.25f), false, ALIGN_LEFT | ALIGN_MIDDLE);
-            }
+            if (!a.empty()) drawMessage(a, warn ? T.onAir : T.ink, false);
         }
+    }
+
+    // A message under the target picker, in up to three short lines (a sentence break preferred),
+    // the first one bold, so it stays clear of the knobs
+    void drawMessage(const std::string& a, Color c, bool allBold)
+    {
+        std::vector<std::string> lines;
+        std::string rest = a;
+        while (!rest.empty() && lines.size() < 3) {
+            if (rest.size() <= kMsgChars || lines.size() == 2) { lines.push_back(rest); break; }
+            size_t cut = rest.rfind(". ", kMsgChars);
+            if (cut != std::string::npos && cut > kMsgChars / 2) cut += 1;
+            else { cut = rest.rfind(' ', kMsgChars); if (cut == std::string::npos) cut = kMsgChars; }
+            lines.push_back(rest.substr(0, cut));
+            rest = cut < rest.size() ? rest.substr(cut + 1) : "";
+        }
+        const float lh = 15.f, y0 = 556.f - 0.5f * lh * (float)(lines.size() - 1);
+        for (size_t i = 0; i < lines.size(); ++i)
+            Surface::text(*this, 32, y0 + lh * (float)i, lines[i].c_str(), 12, i == 0 || allBold ? c : Color(c, T.well, 0.25f), i == 0 || allBold, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     // The most useful thing to say about the measurement, most important first
@@ -674,12 +704,27 @@ private:
             else std::snprintf(b, sizeof b, "Left %d dips alone (lowest %.0f Hz). Moving the speakers or your seat fixes those; EQ can't.", (int)fs.size(), f);
             return b;
         }
+        if (!an.decay.empty()) {
+            // the worst one (longest ringing before)
+            const rf::DecayFix* w = &an.decay[0];
+            for (const rf::DecayFix& k : an.decay) if (k.before > w->before) w = &k;
+            int n = 0; std::vector<float> fs;
+            for (const rf::DecayFix& k : an.decay) {
+                bool dup = false;
+                for (float g : fs) if (std::fabs(k.f / g - 1) < 0.03f) dup = true;
+                if (!dup) { fs.push_back(k.f); ++n; }
+            }
+            if (n == 1) std::snprintf(b, sizeof b, "Bass decay: the %.0f Hz boom rang %.2f s. Now about %.2f s.", w->f, w->before, w->after);
+            else std::snprintf(b, sizeof b, "Bass decay: %d booming notes shortened. Worst: %.0f Hz, %.2f s to %.2f s.", n, w->f, w->before, w->after);
+            return b;
+        }
         const float d = an.arrivalDiffMs;
         if (std::fabs(d) > 0.15f) {
             std::snprintf(b, sizeof b, "The %s speaker is %.0f cm farther away%s.", d > 0 ? "right" : "left", std::fabs(d) * 34.3f,
                           vals[rAlign] > 0.5f ? (d > 0 ? ", so the left is delayed to match" : ", so the right is delayed to match") : "");
             return b;
         }
+        if (!an.modeData && vals[rDecay] > 0.5f) return "Measure again to use Bass decay (older measurement).";
         return "";
     }
 
@@ -690,6 +735,7 @@ private:
         char b[200];
         std::string s;
         std::snprintf(b, sizeof b, "Left %d filters, right %d.", fit.n[0], fit.n[1]); s += b;
+        if (!an.decay.empty()) { std::snprintf(b, sizeof b, " Bass decay: %d of them.", (int)an.decay.size()); s += b; }
         if (std::fabs(an.balanceDb) >= 0.3f) { std::snprintf(b, sizeof b, " %s %.1f dB louder (evened out).", an.balanceDb > 0 ? "Left" : "Right", std::fabs(an.balanceDb)); s += b; }
         if (fit.delayMs[0] > 0 || fit.delayMs[1] > 0) {
             std::snprintf(b, sizeof b, " %s delayed %.2f ms.", fit.delayMs[0] > 0 ? "Left" : "Right", std::max(fit.delayMs[0], fit.delayMs[1])); s += b;
@@ -730,6 +776,7 @@ private:
     static Color corrCol()  { return Color(92, 150, 255); }
     static Color afterCol() { return Color(90, 240, 196); }
     static Color verCol()   { return Color(255, 214, 102); }   // measured through the correction
+    static Color decayCol() { return Color(255, 150, 214); }   // Bass decay markers (pink)
 
     // Both / Left / Right, top right of the chart
     static constexpr float kVcW = 156, kVcH = 22;
@@ -884,6 +931,35 @@ private:
                     }
                 }
 
+            // Bass decay: a marker at each mode it shortens, with the ringing time before and after
+            int nDecay = 0;
+            if (real && amt > 0.f) {
+                std::vector<const rf::DecayFix*> shown;
+                for (const rf::DecayFix& d : an.decay) {
+                    if (d.ch < c0 || d.ch > c1) continue;
+                    bool dup = false;
+                    for (const rf::DecayFix* o : shown) if (std::fabs(d.f / o->f - 1) < 0.03f) dup = true;
+                    if (!dup) shown.push_back(&d);
+                }
+                std::sort(shown.begin(), shown.end(), [](const rf::DecayFix* a, const rf::DecayFix* b) { return a->f < b->f; });
+                float lastX = -1e9f; int row = 0;
+                for (const rf::DecayFix* d : shown) {
+                    ++nDecay;
+                    const float mx = fx(d->f);
+                    for (float yy = y0 + 18; yy < y1; yy += 6) {
+                        beginPath(); moveTo(mx, yy); lineTo(mx, yy + 3);
+                        strokeColor(Color(decayCol(), scrBot(), 0.35f)); strokeWidth(1.2f); stroke();
+                    }
+                    row = mx - lastX < 92 ? row ^ 1 : 0;   // stagger labels that would touch
+                    lastX = mx;
+                    char lb[32]; std::snprintf(lb, sizeof lb, "%.2f \xE2\x86\x92 %.2f s", d->before, d->after);
+                    const float ly2 = y0 + 4 + row * 20, lw = 84;
+                    beginPath(); roundedRect(mx - lw * 0.5f, ly2, lw, 17, 8.5f); fillColor(Color(10, 13, 21, 0.82f)); fill();
+                    strokeColor(Color(decayCol(), scrBot(), 0.2f)); strokeWidth(1.f); stroke();
+                    Surface::text(*this, mx, ly2 + 9, lb, 11, decayCol(), true, ALIGN_CENTER | ALIGN_MIDDLE);
+                }
+            }
+
             if (showTarget) {
                 for (int i = 0; i + 1 < kPts; i += 3) {
                     beginPath(); moveTo(fx(ptFreq(i)), dy(tgt[i])); lineTo(fx(ptFreq(i + 1)), dy(tgt[i + 1]));
@@ -917,6 +993,7 @@ private:
             if (haveVerify) swatch(verCol(), "Measured after", true);
             if (showTarget) swatch(Color(255, 255, 255, 0.55f), "Target", true);
             if (nSkipped) swatch(Color(255, 255, 255, 0.16f), "Left alone", false);
+            if (nDecay) swatch(decayCol(), "Bass decay (s)", true);
 
             // accuracy: measured if checked, otherwise predicted
             if (real) {
@@ -964,6 +1041,121 @@ private:
     double animTime() const
     {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    }
+
+    // Simple / Detailed / Surround
+    void drawViewSwitch()
+    {
+        static const char* names[3] = { "Simple", "Detailed", "Surround" };
+        const int sel = surf.page - 1;
+        const float sw = kSwW / 3.f, wall = std::fmin(3.f, (kSwH - 6) * 0.12f);
+        Surface::inset(*this, kSwX, kSwY, kSwW, kSwH, kSwH * 0.5f, T.well);
+        Surface::raised(*this, kSwX + 3 + sel * sw, kSwY + 3, sw - 6, kSwH - 6, (kSwH - 6) * 0.5f, T.accent);
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kSwX + sw * (i + 0.5f), kSwY + (kSwH - wall) * 0.5f + 1, names[i], 12.5f, i == sel ? textOn(T.accent) : T.inkSoft, true);
+    }
+
+    // ---------- surround page ----------
+    // A top-down picture: you, your two speakers at the angle you set, and the virtual speakers
+    // beside, behind and above you, glowing as strongly as each is fed.
+    void drawSurround()
+    {
+        Surface::well(*this, kSrX, kSrY, kSrW, kSrH, 16.f);
+        Surface::well(*this, kSpX, kSpY, kSpW, kSpH, 16.f);
+        const float amt = vals[rWrap] * 0.01f, rear = vals[rWrapRear] * 0.01f, up = vals[rWrapHeight] * 0.01f;
+        const float norm = 1.f / std::sqrt(1.f + rear * rear + up * up);
+        const float cx = kSrX + kSrW * 0.5f, cy = kSrY + kSrH * 0.56f, R = 190.f;
+        const double t = animTime();
+
+        Surface::text(*this, kSrX + 22, kSrY + 26, "Your seat, from above", 14, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, kSrX + 22, kSrY + 46, amt > 0.f ? "Wide sounds and room ambience now come from around you." : "Turn up Surround Wrap to place sound around you.",
+                      11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // rings
+        for (int i = 1; i <= 3; ++i) {
+            beginPath(); circle(cx, cy, R * i / 3.f);
+            strokeColor(Color(255, 255, 255, 0.05f + 0.02f * i)); strokeWidth(1.f); stroke();
+        }
+        // a direction (degrees, 0 = ahead, positive = left) on the circle, ahead = up
+        auto at = [&](double deg, float r, float& x, float& y) { const double a = deg * afx::kPi / 180; x = cx - r * (float)std::sin(a); y = cy - r * (float)std::cos(a); };
+
+        // virtual speakers: beside, behind, above (smaller, raised, dotted ring)
+        struct V { double az; float lvl; bool above; const char* name; };
+        const V vs[3] = { { 90, norm, false, "Beside" }, { 110, rear * norm, false, "Behind" }, { 60, up * norm, true, "Above" } };
+        for (const V& v : vs)
+            for (int side = -1; side <= 1; side += 2) {
+                float x, y; at(v.az * side, v.above ? R * 0.62f : R, x, y);
+                const float lv = amt * v.lvl;
+                const float pulse = 0.5f + 0.5f * (float)std::sin(t * 2.2 + v.az * 0.05 + side);
+                if (lv > 0.01f) {
+                    beginPath(); circle(x, y, 18 + 10 * lv + 4 * pulse * lv);
+                    fillPaint(radialGradient(x, y, 4, 28 + 10 * lv, withAlpha(Color(T.accent2, Color(255, 255, 255), 0.2f), 0.55f * lv), Color(T.accent2.red, T.accent2.green, T.accent2.blue, 0.f)));
+                    fill();
+                    // a faint line from you to it
+                    beginPath(); moveTo(cx, cy); lineTo(x, y);
+                    strokeColor(Color(T.accent2.red, T.accent2.green, T.accent2.blue, 0.10f + 0.25f * lv)); strokeWidth(1.f); stroke();
+                }
+                beginPath(); roundedRect(x - 10, y - 10, 20, 20, 5);
+                fillColor(lv > 0.01f ? Color(Color(60, 40, 90), T.accent2, 0.3f + 0.6f * lv) : Color(255, 255, 255, 0.06f)); fill();
+                strokeColor(lv > 0.01f ? Color(T.accent2, Color(255, 255, 255), 0.4f) : Color(255, 255, 255, 0.25f)); strokeWidth(1.2f); stroke();
+                if (v.above) {   // an "up" mark
+                    beginPath(); moveTo(x - 4, y + 2); lineTo(x, y - 3); lineTo(x + 4, y + 2);
+                    strokeColor(T.white); strokeWidth(1.6f); lineCap(ROUND); stroke();
+                }
+                if (side == 1) {
+                    float lx, ly; at(v.az, (v.above ? R * 0.62f : R) + 30, lx, ly);
+                    Surface::text(*this, lx, ly, v.name, 11, lv > 0.01f ? T.ink : T.inkSoft, lv > 0.01f);
+                }
+            }
+
+        // the real speakers, at the angle set
+        const float ang = vals[rSpkAngle];
+        for (int side = -1; side <= 1; side += 2) {
+            float x, y; at(ang * side, R * 0.86f, x, y);
+            save(); translate(x, y); rotate((float)(-ang * side * afx::kPi / 180));
+            beginPath(); roundedRect(-14, -18, 28, 36, 5); fillColor(Color(28, 26, 52)); fill();
+            strokeColor(Color(T.accent, T.white, 0.3f)); strokeWidth(1.5f); stroke();
+            beginPath(); circle(0, 4, 8); strokeColor(T.accent); strokeWidth(2.f); stroke();
+            beginPath(); circle(0, -10, 3); fillColor(T.accent); fill();
+            restore();
+        }
+        {
+            char b[48]; std::snprintf(b, sizeof b, "Speakers %.0f\xC2\xB0 each side of centre", ang);
+            Surface::text(*this, cx, kSrY + kSrH - 24, b, 11, T.inkSoft, false);
+        }
+
+        // you, facing ahead
+        beginPath(); ellipse(cx, cy, 26, 30); fillColor(Color(T.well, T.white, 0.12f)); fill();
+        strokeColor(Color(255, 255, 255, 0.5f)); strokeWidth(1.5f); stroke();
+        beginPath(); moveTo(cx - 6, cy - 28); lineTo(cx, cy - 38); lineTo(cx + 6, cy - 28); closePath(); fillColor(Color(255, 255, 255, 0.6f)); fill();
+        for (int side = -1; side <= 1; side += 2) { beginPath(); ellipse(cx - side * 27, cy, 4, 8); fillColor(Color(255, 255, 255, 0.35f)); fill(); }
+        // the seat: how far you can move before it falls apart
+        const int seat = (int)std::lround(vals[rSeat]);
+        const float sw = seat == 0 ? 40.f : (seat == 1 ? 60.f : 90.f);
+        beginPath(); roundedRect(cx - sw, cy + 44, 2 * sw, 10, 5);
+        fillColor(Color(T.band[2].red, T.band[2].green, T.band[2].blue, amt > 0 ? 0.35f : 0.12f)); fill();
+        Surface::text(*this, cx, cy + 68, "Sweet spot", 11, T.inkSoft, false);
+
+        // ---- controls ----
+        Surface::text(*this, kSpX + 22, kSpY + 26, "Surround Wrap", 14, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, kSpX + 22, kSpY + 44, "Virtual surround on two speakers", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        {
+            char b[24];
+            if (amt > 0.f) std::snprintf(b, sizeof b, "%.0f%%", vals[rWrap]); else std::snprintf(b, sizeof b, "Off");
+            Surface::text(*this, kSpX + kSpW * 0.5f, 258, b, 12, amt > 0.f ? T.ink : T.inkSoft, amt > 0.f);
+        }
+        Surface::text(*this, kSeatX, kSeatY - 16, "Seat", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        static const char* seats[3] = { "Focused", "Normal", "Wide" };
+        const float segW = kSeatW / 3.f;
+        Surface::inset(*this, kSeatX, kSeatY, kSeatW, kSeatH, kSeatH * 0.5f, T.well);
+        Surface::raised(*this, kSeatX + 3 + seat * segW, kSeatY + 3, segW - 6, kSeatH - 6, (kSeatH - 6) * 0.5f, T.accent);
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kSeatX + segW * (i + 0.5f), kSeatY + kSeatH * 0.5f + 1, seats[i], 12.5f, i == seat ? textOn(T.accent) : T.inkSoft, true);
+        static const char* seatNote[3] = { "Strongest, for one head kept still.", "A good balance.", "Gentler, and it holds up if you lean." };
+        Surface::text(*this, kSeatX, kSeatY + kSeatH + 16, seatNote[seat], 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        const char* notes[3] = { "Sit centred between the speakers,", "facing them. Centred voices and mono", "stay as they are." };
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kSpX + 22, kSpY + kSpH - 62 + 16 * i, notes[i], 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     // ---------- detailed view ----------

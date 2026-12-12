@@ -14,7 +14,7 @@ inline const FxParam& info(uint32_t i) {
     static bool built = false;
     if (!built) {
         built = true;
-        P[csName]  = { "Send As",     "name",    "",   0.f, 15.f, 0.f, fxInt, afx::bus::kLabelNames, afx::bus::kLabels };
+        P[csName]  = { "Send As",     "name",    "",   0.f, (float)(afx::bus::kLabels - 1), 0.f, fxInt, afx::bus::kLabelNames, afx::bus::kLabels };
         P[oRoot]   = { "Chord Root",  "out_root","",  -1.f, 11.f, -1.f, fxOut, nullptr, 0 };
         P[oQual]   = { "Chord Type",  "out_qual","",   0.f,  4.f,  0.f, fxOut, nullptr, 0 };
         P[oKey]    = { "Key",         "out_key", "",  -1.f, 23.f, -1.f, fxOut, nullptr, 0 };

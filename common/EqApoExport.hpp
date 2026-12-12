@@ -64,8 +64,8 @@ inline std::string makeConfig(const float* gains, const roomfit::Fit& F, bool al
     const double amt = amountPct * 0.01;
     const double preamp = trimDb - peakBoostDb(gains, F, amt);
     auto pk = [](int& idx, double f, double g, double q) {
-        return "Filter " + std::to_string(++idx) + ": ON PK Fc " + fmt(f, f < 100.0 ? 1 : 0) +
-               " Hz Gain " + fmt(g, 2) + " dB Q " + fmt(q, 2) + "\n";
+        return "Filter " + std::to_string(++idx) + ": ON PK Fc " + fmt(f, f < 1000.0 ? 2 : 0) +   // Bass decay filters need 0.01 Hz
+               " Hz Gain " + fmt(g, 2) + " dB Q " + fmt(q, 3) + "\n";
     };
 
     std::string s;

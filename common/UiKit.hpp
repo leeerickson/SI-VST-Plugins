@@ -835,7 +835,7 @@ private:
 // white, the second in the plugin's gradient, with "by STREAMING IDIOT" underneath.
 enum Glyph { kGlyphFixer, kGlyphRoom, kGlyphVerb, kGlyphVoice, kGlyphEcho, kGlyphUpmix,
              kGlyphChorus, kGlyphFlanger, kGlyphDelay, kGlyphReverb, kGlyphComp, kGlyphEq, kGlyphOrbit,
-             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender };
+             kGlyphLeveler, kGlyphLimiter, kGlyphHarmony, kGlyphSender, kGlyphMeter, kGlyphTalkover, kGlyphTune };
 
 inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c) {
     g.fillColor(c); g.strokeColor(c); g.lineCap(NanoVG::ROUND); g.lineJoin(NanoVG::ROUND);
@@ -967,6 +967,22 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
         }
         g.strokeWidth(s * 0.08f); g.stroke();
         break; }
+    case kGlyphTune: {    // a wavering pitch line that settles onto a note: pitch correction
+        g.beginPath();
+        const float x0 = cx - s * 0.46f, xm = cx + s * 0.02f, y0 = cy + s * 0.06f;
+        g.moveTo(x0, y0);
+        for (int k = 1; k <= 24; ++k) {
+            const float u = k / 24.f, x = x0 + (xm - x0) * u;
+            g.lineTo(x, y0 + s * 0.20f * (1.f - u) * std::sin(u * 3.f * 6.2832f));
+        }
+        g.lineTo(cx + s * 0.30f, y0);
+        g.strokeColor(c); g.strokeWidth(s * 0.075f); g.stroke();
+        g.save(); g.translate(cx + s * 0.32f, y0); g.rotate(-0.40f);
+        g.beginPath(); g.ellipse(0, 0, s * 0.13f, s * 0.092f); g.fillColor(c); g.fill(); g.restore();
+        g.beginPath(); g.moveTo(cx + s * 0.43f, y0 - s * 0.02f); g.lineTo(cx + s * 0.43f, cy - s * 0.42f);
+        g.strokeWidth(s * 0.06f); g.stroke();
+        g.fillColor(c);
+        break; }
     case kGlyphSender: {  // a small chord with waves going out to the right: it broadcasts what it hears
         const float hx = cx - s * 0.22f;
         static const float off[3] = { 0.26f, 0.04f, -0.18f };
@@ -1005,6 +1021,32 @@ inline void drawGlyph(NanoVG& g, Glyph gl, float cx, float cy, float s, Color c)
             const float a = ang[i] * 0.0174533f;
             g.beginPath(); g.circle(cx + std::sin(a) * s * 0.44f, cy - std::cos(a) * s * 0.40f, s * 0.085f); g.fill();
         }
+        break; }
+    case kGlyphMeter: {   // a meter scale with its needle leaning toward the target mark
+        const float py = cy + s * 0.30f, R = s * 0.56f;
+        g.lineCap(NanoVG::ROUND);
+        g.beginPath(); g.arc(cx, py, R, -2.55f, -0.59f, NanoVG::CW);
+        g.strokeColor(withAlpha(c, 0.55f)); g.strokeWidth(s * 0.09f); g.stroke();
+        g.beginPath(); g.arc(cx, py, R, -1.05f, -0.59f, NanoVG::CW);   // the target zone
+        g.strokeColor(c); g.strokeWidth(s * 0.09f); g.stroke();
+        const float a = -1.02f;
+        g.beginPath(); g.moveTo(cx, py); g.lineTo(cx + std::cos(a) * R * 0.92f, py + std::sin(a) * R * 0.92f);
+        g.strokeWidth(s * 0.075f); g.stroke();
+        g.beginPath(); g.circle(cx, py, s * 0.10f); g.fillColor(c); g.fill();
+        break; }
+    case kGlyphTalkover: {   // a speech bubble on top, the music bars below stepping down under it
+        const float bx = cx - s * 0.30f, by = cy - s * 0.46f, bw = s * 0.60f, bh = s * 0.34f;
+        g.beginPath(); g.roundedRect(bx, by, bw, bh, s * 0.12f);
+        g.moveTo(bx + bw * 0.30f, by + bh - 1); g.lineTo(bx + bw * 0.22f, by + bh + s * 0.13f); g.lineTo(bx + bw * 0.52f, by + bh - 1);
+        g.fillColor(c); g.fill();
+        static const float hgt[5] = { 0.36f, 0.22f, 0.12f, 0.20f, 0.34f };
+        const float w = s * 0.13f, gap = s * 0.06f, x0 = cx - (5 * w + 4 * gap) * 0.5f, base = cy + s * 0.46f;
+        for (int i = 0; i < 5; ++i) {
+            const float hh = s * hgt[i];
+            g.beginPath(); g.roundedRect(x0 + i * (w + gap), base - hh, w, hh, w * 0.5f);
+            g.fillColor(withAlpha(c, i == 2 ? 0.55f : 0.9f)); g.fill();
+        }
+        g.fillColor(c);
         break; }
     }
 }
