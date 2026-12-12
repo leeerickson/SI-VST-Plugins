@@ -114,6 +114,64 @@ for (const [file, id, count] of [['si-audio-fixer.wasm', 'si.audiofixer', null],
   const pk = Array.from({ length: o[L(0)] }, (_, k) => { const q = L(1) + k * 3; return { f: o[q], g: o[q + 1], q: o[q + 2] }; });
   const cut = pk.find(p => p.f > 800 && p.f < 1250 && p.g < -5);
   check(fitted && !!cut, 'the fit cuts the 1 kHz bump', cut ? `${cut.f.toFixed(0)} Hz ${cut.g.toFixed(1)} dB` : JSON.stringify(pk));
+
+  // Bass decay (1.12.0): a room mode at 50 Hz that rings for about 0.9 s. The analysis reports it, and with
+  // Bass decay on the fit adds a filter for it and says how much shorter it rings. Off, nothing changes.
+  {
+    const fm = 50, t60 = 0.9, r = Math.exp(-6.91 / (t60 * fs_)), wm = 2 * Math.PI * fm / fs_;
+    const rec2 = new Float32Array(play.length); let m1 = 0, m2 = 0; seed = 9;
+    for (let i = 0; i < play.length; i++) { const y = play[i] * 0.5 + 0.004 * (2 * r * Math.cos(wm) * m1 - r * r * m2) / 0.004; // resonator
+      const out = play[i] * 0.5 + 0.02 * y; m2 = m1; m1 = y; seed = (seed * 1103515245 + 12345) >>> 0; rec2[i] = out + 1e-4 * (seed / 4294967296 - 0.5); }
+    let b2 = buf(G + rec2.length); b2.fill(0, 0, G); b2.set(rec2, G);
+    e.rq_analyse(rec2.length, 0);
+    const mo = L(19), MB = L(20), per = MB / 2;
+    let o2 = buf(mo + MB);
+    const an = Array.from(o2.slice(0, 3 + 2 * (6 + G))), modes = Array.from(o2.slice(mo, mo + MB));
+    const nm = modes[0], found = Array.from({ length: nm }, (_, k) => ({ f: modes[1 + 3 * k], t: modes[2 + 3 * k] }));
+    const near = found.find(m => Math.abs(m.f - fm) < 4);
+    check(!!near && Math.abs(near.t - t60) < 0.25, 'the analysis reports the ringing 50 Hz mode', found.map(m => `${m.f.toFixed(1)} Hz ${m.t.toFixed(2)} s`).join(', '));
+    const fitWith = decay => {
+      const q2 = c => 3 + c * (6 + G);
+      const n2 = 16 + spot + MB, bb = buf(Math.max(n2, L(13))); bb.fill(0, 0, 16);
+      bb[0] = 25; bb[1] = 16000; bb[2] = 6; bb[3] = 12; bb[4] = 0; bb[6] = 1; bb[7] = 1; bb[9] = decay; bb[10] = decay >= 0 ? 1 : 0;
+      for (let c = 0; c < 2; c++) bb.set(an.slice(q2(c) + 6, q2(c) + 6 + G), 16 + c * G);
+      const mm = 16 + 2 * G; for (let c = 0; c < 2; c++) { bb[mm + c] = an[q2(c) + 1]; bb[mm + 2 + c] = an[q2(c) + 2] < 0 ? -1 : 1; bb[mm + 4 + c] = an[q2(c) + 3]; bb[mm + 6 + c] = Math.min(an[q2(c) + 4], an[q2(c) + 5]); }
+      if (decay >= 0) bb.set(modes, 16 + spot);
+      e.rq_fit(1, 0);
+      const oo = buf(L(13)), d = L(18);
+      return { pk: Array.from({ length: oo[L(0)] }, (_, k) => ({ f: oo[L(1) + k * 3], g: oo[L(1) + k * 3 + 1], q: oo[L(1) + k * 3 + 2] })),
+        modeData: oo[d], fixes: Array.from({ length: oo[d + 1] }, (_, k) => ({ f: oo[d + 2 + k * 4], before: oo[d + 3 + k * 4], after: oo[d + 4 + k * 4] })) };
+    };
+    const off = fitWith(-1), on = fitWith(0.7);
+    const fix = on.fixes.find(x => Math.abs(x.f - fm) < 4);
+    check(on.modeData === 1 && !!fix && fix.after < fix.before * 0.7, 'with Bass decay on, the fit shortens it', fix ? `${fix.before.toFixed(2)} s to ${fix.after.toFixed(2)} s` : JSON.stringify(on.fixes));
+    check(on.pk.some(p => Math.abs(p.f - fm) < 4 && p.q > 4), 'and its filter is among the correction filters', on.pk.filter(p => p.f < 80).map(p => `${p.f} Hz ${p.g} dB Q${p.q}`).join(', '));
+    check(off.fixes.length === 0 && off.modeData === 0, 'an app that sends no modes (made for 1.11) gets no Bass decay', off.pk.length + ' filters');
+  }
+
+  // Surround Wrap (1.12.0): live processing through the effect interface
+  {
+    const pc = e.si_param_count(), syms = Array.from({ length: pc }, (_, i) => str(e.si_param_symbol(i)));
+    check(['wrap', 'wraprear', 'wrapheight', 'spkangle', 'seat'].every(k => syms.includes(k)) && typeof e.si_process === 'function', 'has Surround Wrap and its settings', syms.join(' '));
+    e.si_init(48000);
+    const blocks = (Lsig, Rsig) => { const oL = new Float32Array(Lsig.length), oR = new Float32Array(Lsig.length);
+      for (let i = 0; i < Lsig.length; i += 128) { const n = Math.min(128, Lsig.length - i);
+        new Float32Array(e.memory.buffer, e.si_in(0), n).set(Lsig.subarray(i, i + n)); new Float32Array(e.memory.buffer, e.si_in(1), n).set(Rsig.subarray(i, i + n));
+        e.si_process(n); oL.set(new Float32Array(e.memory.buffer, e.si_out(0), n), i); oR.set(new Float32Array(e.memory.buffer, e.si_out(1), n), i); }
+      return [oL, oR]; };
+    const N = 48000, a = sine(700, 0.3, N), b = sine(700, -0.3, N);
+    let [l0] = blocks(a, b);
+    check(l0.every((v, i) => Math.abs(v - a[i]) < 1e-6), 'off (the default), the sound passes untouched');
+    e.si_set(syms.indexOf('wrap'), 100);
+    blocks(a, b); const [l1, r1] = blocks(a, b);
+    const diff = Math.max(...l1.map((v, i) => Math.abs(v - a[i])));
+    check(diff > 0.02 && finite(l1) && finite(r1), 'on, the wide sound is wrapped around (the output changes)', diff.toFixed(3));
+    const [lm, rm] = blocks(a, a);   // after the 16 ms filters have let go of the wide sound before it
+    const mdev = Math.max(...lm.map((v, i) => i < 2000 ? 0 : Math.abs(v - a[i])), ...rm.map((v, i) => i < 2000 ? 0 : Math.abs(v - a[i])));
+    check(mdev < 1e-4, 'centred (mono) sound is untouched', mdev.toExponential(1));
+    const t0 = Date.now(); blocks(sine(300, 0.3, 48000 * 10), sine(500, 0.3, 48000 * 10)); const ms = Date.now() - t0;
+    check(ms < 2500, 'runs far faster than real time', `${ms} ms for 10 s`);
+  }
 }
 console.log(`\n${failures ? 'SOME TESTS FAILED' : 'ALL TESTS PASSED'} (${failures} failures)`);
 process.exit(failures ? 1 : 0);

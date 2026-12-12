@@ -1,41 +1,53 @@
-// StreamingIdiot app module: Room EQ's measurement analysis and correction fit (RoomSweep.hpp, RoomFit.hpp, the
-// plugin's own code), for the Recital Show Player's room measurement. The app plays the sweeps and runs the
-// correction filters; this does the analysis and the fit, so a new Room EQ release reaches the app as a module.
-//
-// Unlike the effect modules it has no audio processing (no si_process): it is a measurement tool. It has the same
-// identity exports (si_abi, si_id, si_name, si_version) and the rq_* calls below, described in README.md.
-// Every call works on one shared float buffer (rq_buf), so the app only has to copy arrays in and out.
+// StreamingIdiot app module: Room EQ for the Recital Show Player, from the plugin's own code.
+//  - The measurement analysis and correction fit (RoomSweep.hpp, RoomFit.hpp, Bass decay included): the rq_* calls
+//    below, which work on one shared float buffer (rq_buf), so the app only has to copy arrays in and out. The app
+//    plays the sweeps and runs the correction filters.
+//  - Surround Wrap (SurroundWrap.hpp) as live processing, through the effect interface of SiModule.hpp (si_process
+//    and the parameters wrap, wraprear, wrapheight, spkangle, seat). It goes before the room correction.
+// One instance can do either; the app uses one for the measurement (in a worker) and one for Surround Wrap.
+// Everything added since 1.11.0 is appended (new settings slots, new blocks after the old ones), so an app made
+// for 1.11.0 keeps working with this module and simply doesn't use the new parts.
 #include "RoomFit.hpp"
-#include "Version.hpp"
-#include <cstdlib>
+#include "SurroundWrap.hpp"
+#include "SiModule.hpp"
 
 using namespace afx;
 namespace rf = afx::roomfit;
 static constexpr int G = sweep::kGridN;   // 240 points, 1/24 octave, 20 Hz .. 19.9 kHz
+static constexpr int kModes = sweep::kMaxModes;
+static constexpr int kModeBlock = 2 * (1 + 3 * kModes);   // per spot: per speaker nModes, then (f, t60, promDb) x kModes
 
-// No exceptions in the module: plain allocation, abort if memory runs out.
-void* operator new(size_t n) { void* p = std::malloc(n ? n : 1); if (!p) std::abort(); return p; }
-void* operator new[](size_t n) { return operator new(n); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, size_t) noexcept { std::free(p); }
-void operator delete[](void* p, size_t) noexcept { std::free(p); }
+// ---- Surround Wrap (effect interface)
+static wrap::SurroundWrap surround;
+static float wrapVals[5] = { 0.f, 50.f, 30.f, 30.f, 1.f };
+static void wrapApply() { surround.set(wrapVals[0] * 0.01f, wrapVals[1] * 0.01f, wrapVals[2] * 0.01f, wrapVals[3], (int)std::lround(wrapVals[4])); }
+const char* moduleId() { return "si.roomeq"; }
+const char* moduleName() { return "Room EQ"; }
+uint32_t paramCount() { return 5; }
+ParamDesc paramDesc(uint32_t i) {
+    static const ParamDesc d[5] = {   // the plugin's own (RoomParams.hpp: rWrap, rWrapRear, rWrapHeight, rSpkAngle, rSeat)
+        { "Surround Wrap", "wrap", "%", 0.f, 100.f, 0.f, 0 },
+        { "Wrap Behind", "wraprear", "%", 0.f, 100.f, 50.f, 0 },
+        { "Wrap Above", "wrapheight", "%", 0.f, 100.f, 30.f, 0 },
+        { "Speaker Angle", "spkangle", "deg", 5.f, 45.f, 30.f, kSiInteger },   // jumps: a new angle remixes the filters
+        { "Seat Width", "seat", "", 0.f, 2.f, 1.f, kSiInteger } };
+    return d[i < 5 ? i : 0];
+}
+float meterValue(uint32_t, bool& isMeter) { isMeter = false; return 0.f; }
+static bool wrapReady = false;
+void engineSetRate(double fs) { surround.setSampleRate(fs); wrapReady = true; wrapApply(); }
+void engineSet(uint32_t i, float v) { if (i < 5) { wrapVals[i] = v; wrapApply(); } }
+void engineReset() { surround.reset(); }
+void engineProcess(const float* inL, const float* inR, float* outL, float* outR, uint32_t n) {
+    for (uint32_t k = 0; k < n; ++k) { float L = inL[k], R = inR[k]; if (wrapReady) surround.process(L, R); outL[k] = L; outR[k] = R; }
+}
 
-#define SI_STR2(x) #x
-#define SI_STR(x) SI_STR2(x)
-
+// ---- measurement and fit
 static sweep::Spec gSpec;
 static float* gBuf = nullptr;
 static size_t gBufLen = 0;
 
 extern "C" {
-
-// Identity, as in the effect modules (interface version 1).
-__attribute__((export_name("si_abi"))) int si_abi() { return 1; }
-__attribute__((export_name("si_id"))) const char* si_id() { return "si.roomeq"; }
-__attribute__((export_name("si_name"))) const char* si_name() { return "Room EQ"; }
-__attribute__((export_name("si_version"))) const char* si_version()
-{ return SI_STR(SI_VERSION_MAJOR) "." SI_STR(SI_VERSION_MINOR) "." SI_STR(SI_VERSION_PATCH); }
 
 // The shared buffer, at least n floats (grown if smaller, keeping what's in it). Its address can change on every call.
 __attribute__((export_name("rq_buf"))) float* rq_buf(int n)
@@ -71,12 +83,21 @@ __attribute__((export_name("rq_sweep"))) float* rq_sweep()
 // Analyse a recording. In: buffer = [cal (G floats, dB the mic reads too hot), recording (len floats)].
 // Out (buffer, from 0): problem, peakDbfs, noiseDbfs, then per speaker (left, right):
 //   ok, arrivalMs, polarity, thdPct, snrDb, snrBassDb, db[G]
+//   then (since 1.12.0, at offset rq_layout(19)) the ringing bass modes: per speaker nModes, (f, t60, promDb) x 8
 static constexpr int kChOut = 6 + G;
+static constexpr int kModesOut = 3 + 2 * kChOut;
 __attribute__((export_name("rq_analyse"))) int rq_analyse(int len, int haveCal)
 {
     std::vector<float> cal(gBuf, gBuf + G), rec(gBuf + G, gBuf + G + len);
     const sweep::Result r = sweep::analyse(gSpec, rec.data(), rec.size(), haveCal ? cal.data() : nullptr);
-    float* o = rq_buf(3 + 2 * kChOut);
+    float* o = rq_buf(kModesOut + kModeBlock);
+    std::memset(o, 0, sizeof(float) * (kModesOut + kModeBlock));
+    for (int c = 0; c < 2; ++c) {
+        float* m = o + kModesOut + c * (1 + 3 * kModes);
+        const int n = std::min(r.ch[c].nModes, kModes);
+        m[0] = (float)n;
+        for (int k = 0; k < n; ++k) { m[1 + 3 * k] = r.ch[c].modes[k].f; m[2 + 3 * k] = r.ch[c].modes[k].t60; m[3 + 3 * k] = r.ch[c].modes[k].promDb; }
+    }
     o[0] = (float)r.problem; o[1] = r.peakDbfs; o[2] = r.noiseDbfs;
     for (int c = 0; c < 2; ++c) {
         float* q = o + 3 + c * kChOut;
@@ -90,8 +111,11 @@ __attribute__((export_name("rq_analyse"))) int rq_analyse(int len, int haveCal)
 // Fit the correction.
 // In (buffer): settings[16], custom target[G] (if settings[8] != 0), nSpots spots, nVerify check spots.
 //   settings: 0 lowLimit, 1 highLimit, 2 maxBoost, 3 maxCut, 4 target (0 flat, 1 natural, 2 warm), 5 bassShelfDb,
-//             6 align, 7 amount (0..1), 8 custom target given
+//             6 align, 7 amount (0..1), 8 custom target given,
+//             since 1.12.0: 9 Bass decay (0..1, 0 = off), 10 a modes block follows the spots
 //   spot: db[2][G], arrivalMs[2], polarity[2], thdPct[2], snrDb[2]   (kSpot floats)
+//   modes block (if settings[10]): for each spot, then each check spot, the modes as rq_analyse gives them
+//   (kModeBlock floats each, rq_layout(20))
 // Out (buffer, offsets from rq_layout): the fit, the analysis, the predicted result and the check.
 // A custom target is any smooth curve (dB by grid point); it is fitted as Flat against the room less the curve.
 static constexpr int kSpot = 2 * G + 8;
@@ -109,11 +133,13 @@ enum Out {
     oPred = oSkipped + 24 * 3,  // [2][G] predicted after correction
     oDev = oPred + 2 * G,   // before L, before R, predicted L, predicted R, check L, check R
     oVerify = oDev + 6,     // [2][G] the check measurement, levelled to the target
-    oEnd = oVerify + 2 * G
+    oDecay = oVerify + 2 * G,   // since 1.12.0: modeData (the spots carry modes), nDecay, then [12] x (f, before s, after s, ch)
+    oEnd = oDecay + 2 + 12 * 4
 };
 __attribute__((export_name("rq_layout"))) int rq_layout(int which)
 {
-    static const int v[] = { oN, oPk, oTrim, oDelay, oRoom, oSpread, oTarget, oSkip, oStats, oSkipped, oPred, oDev, oVerify, oEnd, kSpot, G, rf::kMaxFilters, rf::kMaxSpots };
+    static const int v[] = { oN, oPk, oTrim, oDelay, oRoom, oSpread, oTarget, oSkip, oStats, oSkipped, oPred, oDev, oVerify, oEnd, kSpot, G, rf::kMaxFilters, rf::kMaxSpots,
+                              oDecay, kModesOut, kModeBlock };   // 18, 19, 20: since 1.12.0
     return which >= 0 && which < (int)(sizeof v / sizeof v[0]) ? v[which] : -1;
 }
 
@@ -145,6 +171,19 @@ __attribute__((export_name("rq_fit"))) int rq_fit(int nSpots, int nVerify)
     nVerify = std::max(0, std::min(nVerify, rf::kMaxSpots));
     for (int s = 0; s < nSpots; ++s, p += kSpot) spots.push_back(readSpot(p, hasCustom ? custom.data() : nullptr));
     for (int s = 0; s < nVerify; ++s, p += kSpot) verify.push_back(readSpot(p, hasCustom ? custom.data() : nullptr));
+    st.decay = std::max(0.f, std::min(1.f, set[9]));
+    if (set[10] != 0) {   // the ringing bass modes of each spot
+        auto readModes = [&](rf::Spot& sp) {
+            for (int c = 0; c < 2; ++c) {
+                const float* m = p + c * (1 + 3 * kModes);
+                sp.nModes[c] = std::max(0, std::min(kModes, (int)m[0]));
+                for (int k = 0; k < sp.nModes[c]; ++k) { sp.modes[c][k].f = m[1 + 3 * k]; sp.modes[c][k].t60 = m[2 + 3 * k]; sp.modes[c][k].promDb = m[3 + 3 * k]; }
+            }
+            p += kModeBlock;
+        };
+        for (auto& sp : spots) readModes(sp);
+        for (auto& sp : verify) readModes(sp);
+    }
 
     rf::Analysis a = rf::analyse(spots, st);
     if (hasCustom && a.valid) {   // the curve's own average across the reference band is taken off, as the analysis does for its targets
@@ -193,6 +232,11 @@ __attribute__((export_name("rq_fit"))) int rq_fit(int nSpots, int nVerify)
     const int ns = std::min<int>(24, (int)a.skipped.size());
     o[oStats + 7] = (float)ns;
     for (int k = 0; k < ns; ++k) { o[oSkipped + k * 3] = a.skipped[k].f; o[oSkipped + k * 3 + 1] = a.skipped[k].depthDb; o[oSkipped + k * 3 + 2] = (float)a.skipped[k].ch; }
+    // Bass decay: its filters are already among the fit's filters (exact values); this says what they do
+    o[oDecay] = a.modeData ? 1.f : 0.f;
+    const int nd = std::min<int>(12, (int)a.decay.size());
+    o[oDecay + 1] = (float)nd;
+    for (int k = 0; k < nd; ++k) { float* q = o + oDecay + 2 + k * 4; q[0] = a.decay[k].f; q[1] = a.decay[k].before; q[2] = a.decay[k].after; q[3] = (float)a.decay[k].ch; }
     return 1;
 }
 

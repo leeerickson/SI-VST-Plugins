@@ -4,7 +4,7 @@ The Audio Fixer, Mid Verb and Room EQ are also built as small WebAssembly module
 
 - `si-audio-fixer.wasm` and `si-mid-verb.wasm` are built from the plugins' own DSP code (`common/AudioFixerDSP.hpp`, `common/MidVerbDSP.hpp`) and the shared parameter glide and bypass (`common/PluginExtras.hpp`).
 - CI builds and tests them on every push. A release (tag or the "Publish release" button) attaches both files to the GitHub release, under those exact names. The Show Player looks at the latest release for them.
-- `si-room-eq.wasm` is Room EQ's measurement analysis and correction fit (`common/RoomSweep.hpp`, `common/RoomFit.hpp`), for the Show Player's room measurement. It has no audio processing: the app plays the sweeps and runs the correction filters. See "Room EQ module" below.
+- `si-room-eq.wasm` is Room EQ for the Show Player: the measurement analysis and correction fit with Bass decay (`common/RoomSweep.hpp`, `common/RoomFit.hpp`), and Surround Wrap as live processing (`common/SurroundWrap.hpp`). The app plays the sweeps and runs the correction filters. See "Room EQ module" below.
 - The module's version is the suite version in `common/Version.hpp`. Raise it for a new release, as for the plugins.
 
 Build locally: `wasm/build.sh` (or `make wasm`, which also runs `test/test_wasm.js`). It needs clang with the wasm32 target and wasi-libc + libc++ for wasm32. On Ubuntu 24.04: `apt-get install clang lld wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32`.
@@ -16,7 +16,7 @@ A module is one `.wasm` file with no other files. Its only imports are `wasi_sna
 | Export | What it does |
 |---|---|
 | `si_abi()` | Interface version, now 1. A host refuses a module whose version it doesn't know. |
-| `si_id()`, `si_name()`, `si_version()` | Pointers to C strings: `si.audiofixer` / `si.midverb` / `si.roomeq`, the display name, and the version (`1.11.0`). |
+| `si_id()`, `si_name()`, `si_version()` | Pointers to C strings: `si.audiofixer` / `si.midverb` / `si.roomeq`, the display name, and the version (`1.12.0`). |
 | `si_param_count()` | Number of parameters: the plugin's, with the same numbers, ranges and defaults. |
 | `si_param_name(i)`, `si_param_symbol(i)`, `si_param_unit(i)` | C strings. Hosts should find parameters by symbol, not number. |
 | `si_param_min(i)`, `si_param_max(i)`, `si_param_def(i)` | Range and default. |
@@ -36,7 +36,7 @@ Adding parameters: append them, as the plugins do, so hosts keep working. Changi
 
 ## Room EQ module
 
-`si-room-eq.wasm` has the same identity exports (`si_abi`, `si_id` = `si.roomeq`, `si_name`, `si_version`) but none of the audio ones. Instead it has the measurement calls, which all work on one shared float buffer (`rq_buf(n)` returns it, at least `n` floats; its address can change on every call):
+`si-room-eq.wasm` has the full effect interface for **Surround Wrap** (parameters `wrap`, `wraprear`, `wrapheight`, `spkangle`, `seat`, the plugin's own; it goes before the room correction), and the measurement calls, which all work on one shared float buffer (`rq_buf(n)` returns it, at least `n` floats; its address can change on every call):
 
 | Export | What it does |
 |---|---|
@@ -46,5 +46,7 @@ Adding parameters: append them, as the plugins do, so hosts keep working. Changi
 | `rq_layout(k)` | Offsets of the fit's input and output blocks in the buffer. |
 | `rq_fit(nSpots, nVerify)` | Fits the correction (filters, trim, delay per speaker) to the measured spots. |
 | `rq_curve(ch, n, amount, fs)` | The correction's response at `n` frequencies. |
+
+**Bass decay** (since 1.12.0): `rq_analyse` also reports each speaker's ringing bass modes (at `rq_layout(19)`); `rq_fit` takes the Bass decay amount (settings slot 9) and, if settings slot 10 is set, each spot's modes after the spots. Its filters come out among the correction filters, and what they do is at `rq_layout(18)`. Everything new is appended, so an app made for 1.11.0 keeps working with a newer module.
 
 The buffer layouts are described in `RoomEqModule.cpp`. `test/test_wasm.js` measures and fits a made-up room with it.
