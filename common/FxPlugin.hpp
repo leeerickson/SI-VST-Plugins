@@ -22,6 +22,14 @@
 #ifndef FX_LATENCY
 # define FX_LATENCY 0
 #endif
+// FX_BUS_KEY 1: the engine has keyLabel() (an SI Chord Sender label, -1 for none) and
+//   setKey(buf, n, state): the plugin reads that sender off the chord bus for it each chunk
+#ifndef FX_BUS_KEY
+# define FX_BUS_KEY 0
+#endif
+#if FX_BUS_KEY
+# include "ChordBus.hpp"
+#endif
 // FX_DYNAMIC_LATENCY 1: the engine has latency() (samples), which can change with its settings
 #ifndef FX_DYNAMIC_LATENCY
 # define FX_DYNAMIC_LATENCY 0
@@ -123,7 +131,18 @@ protected:
         afx::runChunked(frames, getSampleRate(), glide, bypass,
             [e](uint32_t i, float v) { e->setParam(i, v); },
             inputs, 2, outputs, 2,
+#if FX_BUS_KEY
+            [this, e](const float** in, float** out, uint32_t n) {
+                const int lb = e->keyLabel();
+                if (lb >= 0) {
+                    const afx::bus::Reader::Status st = reader.read(lb, keyBuf, n);
+                    e->setKey(keyBuf, n, st == afx::bus::Reader::kLive ? 1 : 2);
+                } else e->setKey(nullptr, 0, 0);
+                e->process(in[0], in[1], out[0], out[1], n);
+            });
+#else
             [e](const float** in, float** out, uint32_t n) { e->process(in[0], in[1], out[0], out[1], n); });
+#endif
         AFX_FTZ_OFF();
     }
 
@@ -132,6 +151,10 @@ private:
     afx::ParamGlide glide;
     afx::SoftBypass bypass;
     uint32_t lastLatency = 0;
+#if FX_BUS_KEY
+    afx::bus::Reader reader;
+    float keyBuf[32] = {};
+#endif
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FxPlugin)
 };
 

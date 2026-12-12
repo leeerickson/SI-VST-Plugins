@@ -193,7 +193,15 @@ Presets: Vocal Leveler (3:1), Broadcast Voice (4:1), Podcast Smooth (2.5:1, RMS)
 
 ### SI EQ
 High-pass and low-pass (12, 24 or 48 dB/octave Butterworth), low and high shelves, and three bells with Q from 0.1 to 18. Drag a handle on the curve for frequency and gain, scroll over a bell for its width, double-click to reset; the knobs below mirror every band.
-Presets: Telephone (300 Hz–3.4 kHz, the standard phone band), AM Radio (200 Hz–5 kHz), Broadcast Voice, Podcast Clarity, Vocal Presence, De-Mud, Add Air, Loudness Contour (equal-loudness boost for quiet listening), Smile Curve, Kick Punch, Hum Notch 60 Hz (North America) and 50 Hz (Europe/Asia) with harmonics, Rumble Filter (30 Hz).
+![SI EQ](docs/screenshots/si-eq.png)
+
+**Live spectrum:** behind the curve, what's coming in (shaded) and what's going out (line), in third octaves, tilted +3 dB per octave so a typical mix looks about level.
+
+**Dynamic bells:** give any bell a **Range** and it becomes dynamic. When its own band (the bell's frequency and width) gets louder than **Thresh**, the bell moves from its set gain by up to the Range: a minus range dips (harshness, boom, S sounds only when they happen), a plus range lifts. It starts moving at the threshold and reaches the full range 12 dB above it. **Attack** and **Release** set how fast. A dynamic bell shows its range as a bar on the curve with a ring where it is right now, and the curve moves with it. A range of 0 dB is a normal bell, exactly as before, so older sessions sound the same.
+
+**Dynamics hear** (top right): the bells listen to this track, or to any track with an **SI Chord Sender** on it, with no routing. Put SI EQ on the music, a Chord Sender on the voice, and a dynamic bell at 2.5 kHz dips the music only while someone talks.
+
+Presets: Telephone (300 Hz–3.4 kHz, the standard phone band), AM Radio (200 Hz–5 kHz), Broadcast Voice, Podcast Clarity, Vocal Presence, De-Mud, Add Air, Loudness Contour (equal-loudness boost for quiet listening), Smile Curve, Kick Punch, Hum Notch 60 Hz (North America) and 50 Hz (Europe/Asia) with harmonics, Rumble Filter (30 Hz), and dynamic ones: De-Harsh, Tame Boom, Soft De-Ess and Room for the Voice.
 
 ## SI Orbit
 

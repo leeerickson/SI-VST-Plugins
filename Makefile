@@ -45,6 +45,7 @@ test:
 	$(CXX) -O2 -std=c++17 -o bin-test-midecho test/test_midecho.cpp && ./bin-test-midecho
 	$(CXX) -O2 -std=c++17 -o bin-test-upmix test/test_upmix.cpp && ./bin-test-upmix
 	$(CXX) -O2 -std=c++11 -o bin-test-fx test/test_fx.cpp && ./bin-test-fx
+	$(CXX) -O2 -std=c++11 -o bin-test-eq-dynamic test/test_eq_dynamic.cpp && ./bin-test-eq-dynamic
 	$(CXX) -O2 -std=c++11 -o bin-test-orbit test/test_orbit.cpp && ./bin-test-orbit
 	$(CXX) -O2 -std=c++11 -o bin-test-loudness test/test_loudness.cpp && ./bin-test-loudness
 	$(CXX) -O2 -std=c++11 -o bin-test-harmony test/test_harmony.cpp && ./bin-test-harmony
