@@ -224,6 +224,32 @@ int main() {
         check(std::fabs(r.meterRider - before) < 0.5f, "Level: holds its gain through silence (dB change)", r.meterRider - before);
     }
 
+    // 13) Depth: bass harmonics on their own (no octave below); 0% changes nothing
+    {
+        AudioFixerEngine e; e.setSampleRate(FS); neutral(e); e.setParam(pDepth, 60.f); e.setParam(pSubFreq, 150.f); e.reset();
+        auto L = sine(100, 0.25, 96000), R = L; std::vector<float> oL, oR; run(e, L, R, oL, oR);
+        const double h2 = toneAmp(oL, 24000, 200), a50 = toneAmp(oL, 24000, 50);
+        check(h2 > 0.03, "Depth: adds the 200 Hz harmonic (amp)", h2);
+        check(a50 < 0.003, "Depth: no octave below (50 Hz amp)", a50);
+        AudioFixerEngine z; z.setSampleRate(FS); neutral(z); z.setParam(pSubFreq, 150.f); z.reset();
+        std::vector<float> zL, zR; run(z, L, R, zL, zR);
+        check(toneAmp(zL, 24000, 200) < 0.002, "Depth 0%: no harmonics (200 Hz amp)", toneAmp(zL, 24000, 200));
+    }
+
+    // 14) Strength: Weight and Air as strong as in the Recital Show Player, which runs this code as a module.
+    //     At 30% the octave is a few dB under the note (not 15 dB under): keep this when retuning them.
+    {
+        auto db = [](double a, double b) { return 20.0 * std::log10((a + 1e-12) / (b + 1e-12)); };
+        AudioFixerEngine w; w.setSampleRate(FS); neutral(w); w.setParam(pSubAmount, 30.f); w.reset();
+        auto L = sine(80, 0.25, 96000), R = L; std::vector<float> oL, oR; run(w, L, R, oL, oR);
+        const double sub = db(toneAmp(oL, 24000, 40), toneAmp(oL, 24000, 80));
+        check(sub > -6.0 && sub < 2.0, "Strength: Weight 30% sub note vs the bass (dB, about -2)", sub);
+        AudioFixerEngine a; a.setSampleRate(FS); neutral(a); a.setParam(pAirAmount, 30.f); a.reset();
+        auto H = sine(6000, 0.25, 96000), H2 = H; run(a, H, H2, oL, oR);
+        const double air = db(toneAmp(oL, 24000, 12000), toneAmp(oL, 24000, 6000));
+        check(air > -7.0 && air < 2.0, "Strength: Air 30% octave vs the highs (dB, about -2)", air);
+    }
+
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;
 }

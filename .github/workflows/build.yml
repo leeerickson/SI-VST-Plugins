@@ -225,12 +225,32 @@ jobs:
             out/*.exe
             out/signed.txt
 
+  modules:
+    name: App modules (WebAssembly)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang for WebAssembly
+        run: sudo apt-get update && sudo apt-get install -y clang lld wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
+
+      - name: Build the Audio Fixer and Mid Verb modules
+        run: wasm/build.sh
+
+      - name: Test the modules
+        run: node test/test_wasm.js
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamingIdiot-App-Modules
+          path: bin/wasm/*.wasm
+
   release:
     name: Publish GitHub Release
     if: >-
       startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish)
-    needs: [windows, installer]
+    needs: [windows, installer, modules]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -267,6 +287,11 @@ jobs:
           name: StreamingIdiot-Plugins-Setup
           path: out
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: StreamingIdiot-App-Modules
+          path: modules
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -280,6 +305,8 @@ jobs:
           WINDOWS_NOTE
 
           Prefer to copy files yourself? Download the `.zip` and see the README for where each format goes.
+
+          `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` are the same effects (and Room EQ's measurement) for the Recital Show Player, which picks them up as an effects update. You don't need them for a DAW or OBS.
           EOF
           if [ "$(cat out/signed.txt 2>/dev/null)" = true ]; then
             note="The installer and every plugin are code-signed by StreamingIdiot."
@@ -287,7 +314,7 @@ jobs:
             note='Windows may show "Windows protected your PC" because the installer isn'"'"'t code-signed yet: click **More info → Run anyway**.'
           fi
           python3 -c 'import sys;p="notes.md";s=open(p).read().replace("WINDOWS_NOTE",sys.argv[1]);open(p,"w").write(s)' "$note"
-          files=(out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip")
+          files=(out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" modules/si-audio-fixer.wasm modules/si-mid-verb.wasm modules/si-room-eq.wasm)
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # release was created on github.com first: attach the files and fill in empty notes
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
