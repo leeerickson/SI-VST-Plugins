@@ -64,6 +64,7 @@ jobs:
           si_leveler|SI Leveler
           si_limiter|SI Limiter
           si_harmony|SI Harmony
+          si_tune|SI Tune
           si_chord_sender|SI Chord Sender
           si_chorus|SI Chorus
           si_flanger|SI Flanger
