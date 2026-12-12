@@ -19,7 +19,7 @@
 #define DISTRHO_UI_USE_NANOVG          1
 #define DISTRHO_UI_USER_RESIZABLE      0
 #define DISTRHO_UI_DEFAULT_WIDTH       1060
-#define DISTRHO_UI_DEFAULT_HEIGHT      800
+#define DISTRHO_UI_DEFAULT_HEIGHT      910
 #define DISTRHO_PLUGIN_VST3_CATEGORIES "Fx|Pitch Shift"
 #define DISTRHO_PLUGIN_CLAP_FEATURES   "audio-effect", "pitch-shifter", "stereo"
 

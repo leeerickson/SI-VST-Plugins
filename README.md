@@ -267,11 +267,17 @@ In Adobe Audition (no MIDI tracks), use the music track: add SI Harmony to the v
 - Toward **Blend**, it matches the harmonies' tone to the lead's across eight bands (up to ±6 dB), undoing the brightness or darkness that voice changes and thickening add, so the stack and the lead sound like one group.
 - At Neutral it's off. Tested: Pop cuts the harmonies 4.5 dB in the clash band while leaving everything under 300 Hz within 0.4 dB, and Blend halves the tone difference between soprano harmonies and the lead.
 
+**Synth voices (vocoder):** flip the **Synth voices** switch and each harmony voice can also become a synth that sings your words, like a vocoder. The synth plays that voice's harmony note, so it follows the same chords as the harmonies (MIDI track, music track, SI Chord Sender or the key), and your singing shapes it across 16 bands, so its vowels and words are yours. Under each voice:
+- **Synth** picks the sound: **Warm** (two soft detuned saws with a sub an octave down, rolled off), **Bright Brass** (saws and a pulse through a filter that opens with a bite on each new note, then settles) or **Wide Swirling** (three detuned saws a side through a slow phaser, the two sides moving against each other, so it fills out the stereo).
+- **Voice / Synth** is the mix for that voice: 0% is the sung harmony only, 100% the synth only. It's an equal-power blend, and the synth is matched to the voice's level, so moving it doesn't change the loudness.
+
+Each voice has its own sound and mix, so you can put a warm synth under a sung harmony, or brass on one part and a swirl on another. For a classic vocoder, set a voice's **Part** to Unison (it plays your own note) and turn the **Lead** down. Noise is added in the top bands so consonants still come through. With the switch off, nothing changes; all five synths together add about 2.5% of one CPU core.
+
 **The whole stack:** **Thickness** adds unison copies of every voice, from a small group to a huge choir. **Soften** rolls off the high end of the harmonies so they sit behind the lead. **Blend verb** puts the harmonies (not the lead) in a Mid Verb space. **Harmonies** and **Lead** set the mix; turn the lead down to print a harmony-only track.
 
 How it works: it tracks the lead's pitch, and a harmony note is chosen from the chord (or, on passing notes, a diatonic step in the key). No two voices land on the same note, and none sits a step away from the lead. Each voice is resynthesised one vocal cycle at a time (PSOLA), so it keeps the lead's timing, vibrato, slides and vowels. Consonants pass through softer. The plugin looks 0.3 s ahead so it knows each chord before the harmony needs it. That latency is reported to your host, so everything stays lined up. It uses about 3% of one CPU core.
 
-**Presets** follow how each style is sung: Pop Backing, Three-Part Stack, Country Third Above, Bluegrass Trio, Barbershop Quartet, Gospel Choir, Doo-Wop Oohs, R&B Stack, A Cappella Group, Worship Pads, Female and Male Backing Singers, Octave Down Double, Lead Doubles, Harmonies Only and Start Fresh.
+**Presets** follow how each style is sung: Pop Backing, Three-Part Stack, Country Third Above, Bluegrass Trio, Barbershop Quartet, Gospel Choir, Doo-Wop Oohs, R&B Stack, A Cappella Group, Worship Pads, Female and Male Backing Singers, Octave Down Double, Lead Doubles, Vocoder Lead (you as a synth with the chords, no dry lead), Synth Brass Section, Swirling Synth Pad, Voice + Synth Blend, Harmonies Only and Start Fresh.
 
 It sounds like a good studio harmonizer, not like separate singers: every voice comes from the same performance. A clean, dry, solo vocal works best.
 

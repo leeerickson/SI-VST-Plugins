@@ -11,7 +11,7 @@ using namespace uikit;
 class FxUIBase : public UI
 {
 public:
-    static const uint32_t kMaxParams = 56;
+    static const uint32_t kMaxParams = 72;
 
     FxUIBase(uint32_t count, const FxParam& (*infoFn)(uint32_t), Color a1, Color a2,
              const char* first, const char* second, Glyph glyph, bool joined = false)

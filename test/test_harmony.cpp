@@ -334,6 +334,83 @@ int main() {
         check(e.keyAt((int64_t)(22.0 * FS)) == 0, "Key heard from the music track: C major (0)", e.keyAt((int64_t)(22.0 * FS)));
     }
 
+    // ================================================================ the synth (vocoder) on a voice
+    {
+        auto render = [&](bool on, int type, float mix, Buf& a, Buf& b, float vib = 100.f) {
+            HarmonyEngine h; h.setSampleRate(FS);
+            h.setParam(hVoices, 1.f); h.setParam(hLeadLevel, -60.f); h.setParam(hVerb, 0.f); h.setParam(hThickness, 0.f);
+            h.setParam(vp(0, vfOffset), 0.f); h.setParam(vp(0, vfPan), 0.f); h.setParam(hRolloff, 16000.f); h.setParam(hVibrato, vib);
+            h.setParam(hSynth, on ? 1.f : 0.f); h.setParam(sp(0, sfType), (float)type); h.setParam(sp(0, sfMix), mix);
+            run(h, lead, nullptr, a, b, &midi);
+            return h.targetAt(0, (int64_t)(0.5 * FS));
+        };
+        Buf offL, offR, z0L, z0R;
+        render(false, syWarm, 70.f, offL, offR);
+        render(true, syWarm, 0.f, z0L, z0R);
+        double md = 0; for (size_t i = 0; i < offL.size(); ++i) md = std::max(md, (double)std::fabs(offL[i] - z0L[i]));
+        check(md < 1e-4, "Synth on, Mix 0%: exactly the plain harmony (max difference)", md);
+        Buf offL2, offR2; render(false, sySwirl, 100.f, offL2, offR2);
+        md = 0; for (size_t i = 0; i < offL.size(); ++i) md = std::max(md, (double)std::fabs(offL[i] - offL2[i]));
+        check(md < 1e-6, "Synth off: its settings change nothing (max difference)", md);
+
+        HarmonyEngine ref; ref.setSampleRate(FS); ref.setParam(hVoices, 1.f);
+        Buf ra, rb; run(ref, lead, nullptr, ra, rb, &midi);
+        const int lat = (int)ref.latency() + (int)(0.001 * FS);
+        auto power = [&](const Buf& a, size_t i0, size_t n) { double s = 0; for (size_t i = i0; i < i0 + n && i < a.size(); ++i) s += a[i] * a[i]; return s / n + 1e-20; };
+        auto centroid = [&](const Buf& a) {   // brightness: the share of energy above 1.5 kHz
+            Biquad hp; hp.highpass(FS, 1500.0, 0.7071); double hi = 0, all = 0;
+            for (size_t i = 48000; i < a.size(); ++i) { const float y = hp.process(a[i]); hi += y * y; all += a[i] * a[i]; }
+            return hi / (all + 1e-20);
+        };
+        double bright[kSynthTypes] = {};
+        for (int ty = 0; ty < kSynthTypes; ++ty) {
+            Buf a, b; render(true, ty, 100.f, a, b, 0.f);
+            // pitch: the synth plays the harmony note
+            std::vector<double> err;
+            for (int k = 0; k < 16; ++k) {
+                const double tm = 0.05 + k * 0.6 + 0.2;
+                const size_t i = (size_t)(tm * FS);
+                const int tg = ref.targetAt(0, (int64_t)i);
+                const double expect = midiToHz(tg);
+                Buf mono(2400); for (int j = 0; j < 2400; ++j) mono[j] = 0.5f * (a[i + lat + j] + b[i + lat + j]);
+                const double got = estimateHz(mono.data(), 2400, 60, 1200);
+                if (got > 0) err.push_back(std::fabs(cents(got, expect)));
+            }
+            std::sort(err.begin(), err.end());
+            char what[96]; std::snprintf(what, sizeof what, "%s synth plays the harmony notes (median cents)", kSynthNames[ty]);
+            check(err.size() >= 14 && err[err.size() / 2] < 20, what, err.empty() ? 999 : err[err.size() / 2]);
+            // it follows the words: loud on the notes, quiet in the gaps between them
+            double on = 0, gap = 0;
+            for (int k = 1; k < 15; ++k) {
+                on += power(a, (size_t)((0.05 + k * 0.6 + 0.2) * FS) + lat, 4800);
+                gap += power(a, (size_t)((0.05 + k * 0.6 + 0.56) * FS) + lat, 600);
+            }
+            std::snprintf(what, sizeof what, "...it follows the singing: notes louder than the gaps (dB)");
+            const double dg = 10 * std::log10(on / gap);
+            check(dg > 10, what, dg);
+            // level matched to the voice it replaces
+            double pa = 0, po = 0; for (size_t i = 48000; i < a.size(); ++i) { pa += a[i] * a[i] + b[i] * b[i]; po += offL[i] * offL[i] + offR[i] * offR[i]; }
+            const double dl = 10 * std::log10(pa / po);
+            std::snprintf(what, sizeof what, "...about as loud as the voice (dB difference)");
+            check(std::fabs(dl) < 3.0, what, dl);
+            bright[ty] = centroid(a);
+            if (ty == sySwirl) {
+                double sl = 0, sr = 0, slr = 0; for (size_t i = 48000; i < a.size(); ++i) { sl += a[i] * a[i]; sr += b[i] * b[i]; slr += a[i] * b[i]; }
+                const double corr = slr / std::sqrt(sl * sr + 1e-20);
+                check(corr < 0.8, "Wide Swirling spreads out in stereo (L/R correlation)", corr);
+            } else if (ty == syWarm) {
+                double sl = 0, sr = 0, slr = 0; for (size_t i = 48000; i < a.size(); ++i) { sl += a[i] * a[i]; sr += b[i] * b[i]; slr += a[i] * b[i]; }
+                check(slr / std::sqrt(sl * sr + 1e-20) > 0.99, "Warm stays where the voice is panned (L/R correlation)", slr / std::sqrt(sl * sr + 1e-20));
+            }
+        }
+        check(bright[syBrass] > 1.5 * bright[syWarm], "Bright Brass is brighter than Warm (high-band energy ratio)", bright[syBrass] / (bright[syWarm] + 1e-20));
+        Buf sil(48000 * 2, 0.f), a, b; HarmonyEngine z; z.setSampleRate(FS);
+        z.setParam(hSynth, 1.f); z.setParam(hVoices, 5.f); for (int v = 0; v < kVoices; ++v) z.setParam(sp(v, sfMix), 100.f);
+        run(z, sil, nullptr, a, b, &midi);
+        double mx = 0; bool fin = true; for (size_t i = 0; i < a.size(); ++i) { mx = std::max(mx, (double)std::fabs(a[i])); if (!std::isfinite(a[i])) fin = false; }
+        check(fin && mx < 1e-6, "Synth on: silence in, silence out (max sample)", mx);
+    }
+
     // ================================================================ mixing, thickness, safety
     {
         HarmonyEngine e; e.setSampleRate(FS);

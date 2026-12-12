@@ -16,12 +16,16 @@
 //   Blend    per-voice delay and pitch drift (Offset), unison copies (Thickness, up to a
 //            choir), a low cut and a soft high roll-off, Mid Verb on the harmonies only.
 //
+//   Synth    (1.9) each voice can also be a vocoder synth on its harmony note: Warm, Bright
+//            Brass or Wide Swirling, with a Mix between the voice and the synth (HarmonySynth.hpp).
+//
 //   Studio design: it looks 0.3 s ahead, reported as latency, so chords and notes are
 //   known before the harmony needs them.
 #pragma once
 #include "DspCommon.hpp"
 #include "FxParams.hpp"
 #include "MidVerbDSP.hpp"
+#include "HarmonySynth.hpp"
 #include <vector>
 #include <cmath>
 #include <cstring>
@@ -40,11 +44,15 @@ enum HarmParam : uint32_t {
     hTuning = hVoiceBase + kVoices * kPerVoice, hVibrato,   // added in 1.6, after the voices so 1.5 sessions still load
     hFocus,                                                 // added in 1.7
     hListen,                                                // added in 1.8: an SI Chord Sender to take chords from
-    oKey, oChordRoot, oChordQual, oSourceUsed, oLead, oFocusFreq, oFocusDb, oListenState,
+    hSynth,                                                 // added in 1.9: the vocoder synth on/off
+    hSynthVoiceBase,                                        // per voice: synth type, synth mix
+    oKey = hSynthVoiceBase + kVoices * 2, oChordRoot, oChordQual, oSourceUsed, oLead, oFocusFreq, oFocusDb, oListenState,
     oVoiceNote, kHarmCount = oVoiceNote + kVoices
 };
 enum VoiceField { vfPart = 0, vfType, vfPan, vfLevel, vfOffset, vfDepth };
 inline uint32_t vp(int v, int f) { return hVoiceBase + v * kPerVoice + f; }
+enum SynthField { sfType = 0, sfMix };
+inline uint32_t sp(int v, int f) { return hSynthVoiceBase + v * 2 + f; }
 
 enum Part { pAuto = 0, pAbove, pAbove2, pBelow, pBelow2, pOctaveDown, pUnison, pRoot };
 enum VType { tAuto = 0, tSoprano, tAlto, tTenor, tBaritone, tBass };
@@ -97,6 +105,17 @@ inline const FxParam& info(uint32_t i) {
         P[hVibrato]    = { "Vibrato",      "vibrato",   "%",  0.f, 100.f, 100.f, 0, nullptr, 0 };
         P[hFocus]      = { "Lead Focus",   "focus",     "",  -100.f, 100.f, 0.f, 0, nullptr, 0 };
         P[hListen]     = { "Listen To",    "listen",    "",   0.f, 16.f, 0.f, fxInt, kListenNames, 17 };
+        P[hSynth]      = { "Synth",        "synth",     "",   0.f, 1.f, 0.f, fxInt | fxBool, kSynthOnNames, 2 };
+        {
+            static char sn[kVoices][2][24], ss[kVoices][2][16];
+            static const float types[kVoices] = { syWarm, syBrass, sySwirl, syWarm, sySwirl };
+            for (int v = 0; v < kVoices; ++v) {
+                std::snprintf(sn[v][0], 24, "Voice %d Synth", v + 1);     std::snprintf(ss[v][0], 16, "v%d_synth", v + 1);
+                std::snprintf(sn[v][1], 24, "Voice %d Synth Mix", v + 1); std::snprintf(ss[v][1], 16, "v%d_smix", v + 1);
+                P[sp(v, sfType)] = { sn[v][0], ss[v][0], "",  0.f, 2.f, types[v], fxInt, kSynthNames, 3 };
+                P[sp(v, sfMix)]  = { sn[v][1], ss[v][1], "%", 0.f, 100.f, 70.f, 0, nullptr, 0 };
+            }
+        }
         P[oListenState] = { "Listen State", "out_listen", "", 0.f, 2.f, 0.f, fxOut, nullptr, 0 };
         P[oFocusFreq]  = { "Focus Freq",   "out_ffreq", "Hz",  0.f, 20000.f, 0.f, fxOut, nullptr, 0 };
         P[oFocusDb]    = { "Focus Depth",  "out_fdb",   "dB", -24.f, 24.f, 0.f, fxOut, nullptr, 0 };
@@ -419,6 +438,8 @@ public:
         chords.setSampleRate(fs);
         verb.setSampleRate(fs);
         focus.setSampleRate(fs);
+        for (int v = 0; v < kVoices; ++v) synth[v].setSampleRate(fs);
+        kMixGlide = (float)(1.0 - std::exp(-1.0 / (0.015 * fs)));
         reset();
     }
 
@@ -434,6 +455,7 @@ public:
         }
         t = 0; decPos = 0; hopsDone = 0; arrHop = 0; mHead = mTail = 0; aNext = 0;
         lpA.reset(); lpB.reset(); decLp.reset(); chords.reset(); verb.reset(); focus.reset();
+        for (int v = 0; v < kVoices; ++v) { synth[v].reset(); synthMix[v] = 0.f; synthNote[v] = 0.f; }
         for (auto* b : { &hpL, &hpR, &rlL1, &rlR1, &rlL2, &rlR2, &srL, &srR }) b->reset();
         midiMask = 0; midiLowest = 128; midiChordMask = 0; midiRoot = -1; lastMidiT = -(int64_t)1e12; midiHead = 0;
         for (bool& m : midiHeld) m = false;
@@ -471,6 +493,7 @@ public:
         verb.setParam(mvLength, 1.4f + 1.4f * params[hVerb] * 0.01f);
         verb.setParam(mvPreDelay, 18.f);
         const float verbAmt = params[hVerb] * 0.01f;
+        const bool synthOn = params[hSynth] > 0.5f;
         float vbL[512], vbR[512], drL[512], drR[512];   // verb send and dry harmony per chunk
 
         for (uint32_t done = 0; done < n;) {
@@ -500,7 +523,18 @@ public:
                 for (int v = 0; v < kVoices; ++v) {
                     float y = 0;
                     if (v < nv && to >= 0) { float& a = acc[v][to & (ringN - 1)]; y = a; a = 0.f; }
+                    // the synth: the voice becomes a vocoder synth on its harmony note
+                    float side = 0.f;
+                    if (v < nv) {
+                        const float want = synthOn ? params[sp(v, sfMix)] * 0.01f : 0.f;
+                        synthMix[v] += (want - synthMix[v]) * kMixGlide;
+                        if (synthMix[v] > 1e-4f || want > 0.f) {
+                            if ((i & 15) == 0) synthNote[v] = to >= 0 ? synthNoteAt(v, to) : 0.f;
+                            y = synth[v].process(y, synthNote[v], (int)std::lround(params[sp(v, sfType)]), std::min(1.f, synthMix[v]), side);
+                        }
+                    }
                     voiceTap(v, y, i, hl, hr, sl, sr, v < nv);
+                    if (side != 0.f) { hl += side * vGain[v]; hr -= side * vGain[v]; sl += side * vSend[v]; sr -= side * vSend[v]; }
                 }
                 // soften: low cut, then a gentle 2-stage high roll-off
                 hl = rlL2.process(rlL1.process(hpL.process(hl)));
@@ -600,6 +634,20 @@ private:
     float filtersFor = -1;
     MidVerbEngine verb;
     FocusEq focus;
+
+    // the synth (vocoder) on each voice
+    VocoderSynth synth[kVoices];
+    float synthMix[kVoices] = {}, synthNote[kVoices] = {}, kMixGlide = 0.001f;
+    // the note a voice's synth plays at an output time: its harmony note, with the lead's
+    // vibrato as much as Vibrato says (0 while the lead isn't singing: the synth holds its note)
+    float synthNoteAt(int v, int64_t time) const {
+        const int64_t h = (time / H) & (hopN - 1);
+        if (tgth[v][h] <= 0) return 0.f;
+        const float lm = leadMidiAt(time);
+        if (lm <= 0.f) return absh[v][h];
+        const float vib = params[hVibrato] * 0.01f;
+        return vib * (lm + ivh[v][h]) + (1.f - vib) * absh[v][h];
+    }
 
     // what's shown
     int curKey = -1, curRoot = -1, curQual = 0, srcUsed = sKey, listenState = 0;
