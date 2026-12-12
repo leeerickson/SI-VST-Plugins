@@ -303,7 +303,7 @@ jobs:
 
           Prefer to copy files yourself? Download the `.zip` and see the README for where each format goes.
 
-          `si-audio-fixer.wasm` and `si-mid-verb.wasm` are the same effects for the Recital Show Player, which picks them up as an effects update. You don't need them for a DAW or OBS.
+          `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` are the same effects (and Room EQ's measurement) for the Recital Show Player, which picks them up as an effects update. You don't need them for a DAW or OBS.
           EOF
           if [ "$(cat out/signed.txt 2>/dev/null)" = true ]; then
             note="The installer and every plugin are code-signed by StreamingIdiot."
@@ -311,7 +311,7 @@ jobs:
             note='Windows may show "Windows protected your PC" because the installer isn'"'"'t code-signed yet: click **More info → Run anyway**.'
           fi
           python3 -c 'import sys;p="notes.md";s=open(p).read().replace("WINDOWS_NOTE",sys.argv[1]);open(p,"w").write(s)' "$note"
-          files=(out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" modules/si-audio-fixer.wasm modules/si-mid-verb.wasm)
+          files=(out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" modules/si-audio-fixer.wasm modules/si-mid-verb.wasm modules/si-room-eq.wasm)
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # release was created on github.com first: attach the files and fill in empty notes
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
