@@ -33,7 +33,11 @@ enum ButtonId : uint32_t { kBtnMeasure = 1000, kBtnResetEq = 1001, kBtnLoadCal =
 using afx::sweep::kGridN;
 namespace rf = afx::roomfit;
 
-static constexpr float kSwX = 772, kSwY = 22, kSwW = 160, kSwH = 32;
+static constexpr float kSwX = 738, kSwY = 22, kSwW = 198, kSwH = 32;   // Simple / Detailed / Surround
+// Surround page: the room picture (left) and the controls (right)
+static constexpr float kSrX = 24, kSrY = 70, kSrW = 584, kSrH = 514;
+static constexpr float kSpX = 624, kSpY = 70, kSpW = 312, kSpH = 514;
+static constexpr float kSeatX = 648, kSeatY = 404, kSeatW = 264, kSeatH = 30;
 // mic picker (step 1) and its pop-up list
 static constexpr float kPickY = 124, kPickW = 256, kPickH = 32, kItemH = 30, kListW = 340;
 static constexpr float kMicPickX = 44, kSpkPickX = 352;
@@ -87,7 +91,13 @@ public:
         surf.onButton = [this](uint32_t id) { buttonPressed(id); };
 
         // always visible
-        surf.add(kToggle, rEqOn, 600, 26, 150, 24, "Correction on", roomDesc(rEqOn), T.accent, 0);
+        surf.add(kToggle, rEqOn, 586, 26, 146, 24, "Correction on", roomDesc(rEqOn), T.accent, 0);
+
+        // ---- surround page ----
+        surf.add(kKnob, rWrap,       kSpX + kSpW * 0.5f, 168, 34, 0, "Surround Wrap", roomDesc(rWrap), T.accent2, 3);
+        surf.add(kKnob, rWrapRear,   kSpX + 62,  300, 22, 0, "Behind", roomDesc(rWrapRear), T.accent, 3);
+        surf.add(kKnob, rWrapHeight, kSpX + 156, 300, 22, 0, "Above", roomDesc(rWrapHeight), T.accent, 3);
+        surf.add(kKnob, rSpkAngle,   kSpX + 250, 300, 22, 0, "Speaker angle", roomDesc(rSpkAngle), T.ink, 3);
 
         // ---- simple view ----
         surf.add(kToggle, rTestNoise, 352, 162, 200, 26, "Play test noise", roomDesc(rTestNoise), T.onAir, 1);
@@ -207,6 +217,7 @@ protected:
             if (changed) repaint();
         }
         if (status == kStatusAnalysing) repaint();
+        if (surf.page == 3 && vals[rWrap] > 0.f) repaint();   // the virtual speakers pulse
         pollResults();
     }
 
@@ -216,9 +227,9 @@ protected:
         background(*this, W, H);
         surf.grain(*this);
         pluginLogo(*this, 16, 40, "ROOM", "EQ", kGlyphRoom);
-        Surface::segmented(*this, kSwX, kSwY, kSwW, kSwH, "Simple", "Detailed", surf.page == 2 ? 1 : 0);
+        drawViewSwitch();
 
-        if (surf.page == 1) drawSimple(); else drawDetailed();
+        if (surf.page == 1) drawSimple(); else if (surf.page == 2) drawDetailed(); else drawSurround();
         surf.draw(*this);
         if (surf.page == 1) drawMeasureProgress();
         if (surf.page == 1 && openPicker >= 0) drawPickerList(openPicker);
@@ -270,7 +281,13 @@ protected:
             return true;
         }
         if (ev.press && ev.button == 1 && x >= kSwX && x <= kSwX + kSwW && y >= kSwY && y <= kSwY + kSwH) {
-            surf.page = (x < kSwX + kSwW * 0.5) ? 1 : 2;
+            surf.page = 1 + std::min(2, (int)((x - kSwX) / (kSwW / 3.0)));
+            repaint(); return true;
+        }
+        if (surf.page == 3 && ev.press && ev.button == 1 && x >= kSeatX && x <= kSeatX + kSeatW && y >= kSeatY && y <= kSeatY + kSeatH) {
+            const int v = std::min(2, (int)((x - kSeatX) / (kSeatW / 3.0)));
+            vals[rSeat] = (float)v;
+            editParameter(rSeat, true); setParameterValue(rSeat, (float)v); editParameter(rSeat, false);
             repaint(); return true;
         }
         if (surf.mouse(ev.button, ev.press, x, y, ev.mod, ev.time)) { repaint(); return true; }
@@ -1024,6 +1041,121 @@ private:
     double animTime() const
     {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    }
+
+    // Simple / Detailed / Surround
+    void drawViewSwitch()
+    {
+        static const char* names[3] = { "Simple", "Detailed", "Surround" };
+        const int sel = surf.page - 1;
+        const float sw = kSwW / 3.f, wall = std::fmin(3.f, (kSwH - 6) * 0.12f);
+        Surface::inset(*this, kSwX, kSwY, kSwW, kSwH, kSwH * 0.5f, T.well);
+        Surface::raised(*this, kSwX + 3 + sel * sw, kSwY + 3, sw - 6, kSwH - 6, (kSwH - 6) * 0.5f, T.accent);
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kSwX + sw * (i + 0.5f), kSwY + (kSwH - wall) * 0.5f + 1, names[i], 12.5f, i == sel ? textOn(T.accent) : T.inkSoft, true);
+    }
+
+    // ---------- surround page ----------
+    // A top-down picture: you, your two speakers at the angle you set, and the virtual speakers
+    // beside, behind and above you, glowing as strongly as each is fed.
+    void drawSurround()
+    {
+        Surface::well(*this, kSrX, kSrY, kSrW, kSrH, 16.f);
+        Surface::well(*this, kSpX, kSpY, kSpW, kSpH, 16.f);
+        const float amt = vals[rWrap] * 0.01f, rear = vals[rWrapRear] * 0.01f, up = vals[rWrapHeight] * 0.01f;
+        const float norm = 1.f / std::sqrt(1.f + rear * rear + up * up);
+        const float cx = kSrX + kSrW * 0.5f, cy = kSrY + kSrH * 0.56f, R = 190.f;
+        const double t = animTime();
+
+        Surface::text(*this, kSrX + 22, kSrY + 26, "Your seat, from above", 14, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, kSrX + 22, kSrY + 46, amt > 0.f ? "Wide sounds and room ambience now come from around you." : "Turn up Surround Wrap to place sound around you.",
+                      11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // rings
+        for (int i = 1; i <= 3; ++i) {
+            beginPath(); circle(cx, cy, R * i / 3.f);
+            strokeColor(Color(255, 255, 255, 0.05f + 0.02f * i)); strokeWidth(1.f); stroke();
+        }
+        // a direction (degrees, 0 = ahead, positive = left) on the circle, ahead = up
+        auto at = [&](double deg, float r, float& x, float& y) { const double a = deg * afx::kPi / 180; x = cx - r * (float)std::sin(a); y = cy - r * (float)std::cos(a); };
+
+        // virtual speakers: beside, behind, above (smaller, raised, dotted ring)
+        struct V { double az; float lvl; bool above; const char* name; };
+        const V vs[3] = { { 90, norm, false, "Beside" }, { 110, rear * norm, false, "Behind" }, { 60, up * norm, true, "Above" } };
+        for (const V& v : vs)
+            for (int side = -1; side <= 1; side += 2) {
+                float x, y; at(v.az * side, v.above ? R * 0.62f : R, x, y);
+                const float lv = amt * v.lvl;
+                const float pulse = 0.5f + 0.5f * (float)std::sin(t * 2.2 + v.az * 0.05 + side);
+                if (lv > 0.01f) {
+                    beginPath(); circle(x, y, 18 + 10 * lv + 4 * pulse * lv);
+                    fillPaint(radialGradient(x, y, 4, 28 + 10 * lv, withAlpha(Color(T.accent2, Color(255, 255, 255), 0.2f), 0.55f * lv), Color(T.accent2.red, T.accent2.green, T.accent2.blue, 0.f)));
+                    fill();
+                    // a faint line from you to it
+                    beginPath(); moveTo(cx, cy); lineTo(x, y);
+                    strokeColor(Color(T.accent2.red, T.accent2.green, T.accent2.blue, 0.10f + 0.25f * lv)); strokeWidth(1.f); stroke();
+                }
+                beginPath(); roundedRect(x - 10, y - 10, 20, 20, 5);
+                fillColor(lv > 0.01f ? Color(Color(60, 40, 90), T.accent2, 0.3f + 0.6f * lv) : Color(255, 255, 255, 0.06f)); fill();
+                strokeColor(lv > 0.01f ? Color(T.accent2, Color(255, 255, 255), 0.4f) : Color(255, 255, 255, 0.25f)); strokeWidth(1.2f); stroke();
+                if (v.above) {   // an "up" mark
+                    beginPath(); moveTo(x - 4, y + 2); lineTo(x, y - 3); lineTo(x + 4, y + 2);
+                    strokeColor(T.white); strokeWidth(1.6f); lineCap(ROUND); stroke();
+                }
+                if (side == 1) {
+                    float lx, ly; at(v.az, (v.above ? R * 0.62f : R) + 30, lx, ly);
+                    Surface::text(*this, lx, ly, v.name, 11, lv > 0.01f ? T.ink : T.inkSoft, lv > 0.01f);
+                }
+            }
+
+        // the real speakers, at the angle set
+        const float ang = vals[rSpkAngle];
+        for (int side = -1; side <= 1; side += 2) {
+            float x, y; at(ang * side, R * 0.86f, x, y);
+            save(); translate(x, y); rotate((float)(-ang * side * afx::kPi / 180));
+            beginPath(); roundedRect(-14, -18, 28, 36, 5); fillColor(Color(28, 26, 52)); fill();
+            strokeColor(Color(T.accent, T.white, 0.3f)); strokeWidth(1.5f); stroke();
+            beginPath(); circle(0, 4, 8); strokeColor(T.accent); strokeWidth(2.f); stroke();
+            beginPath(); circle(0, -10, 3); fillColor(T.accent); fill();
+            restore();
+        }
+        {
+            char b[48]; std::snprintf(b, sizeof b, "Speakers %.0f\xC2\xB0 each side of centre", ang);
+            Surface::text(*this, cx, kSrY + kSrH - 24, b, 11, T.inkSoft, false);
+        }
+
+        // you, facing ahead
+        beginPath(); ellipse(cx, cy, 26, 30); fillColor(Color(T.well, T.white, 0.12f)); fill();
+        strokeColor(Color(255, 255, 255, 0.5f)); strokeWidth(1.5f); stroke();
+        beginPath(); moveTo(cx - 6, cy - 28); lineTo(cx, cy - 38); lineTo(cx + 6, cy - 28); closePath(); fillColor(Color(255, 255, 255, 0.6f)); fill();
+        for (int side = -1; side <= 1; side += 2) { beginPath(); ellipse(cx - side * 27, cy, 4, 8); fillColor(Color(255, 255, 255, 0.35f)); fill(); }
+        // the seat: how far you can move before it falls apart
+        const int seat = (int)std::lround(vals[rSeat]);
+        const float sw = seat == 0 ? 40.f : (seat == 1 ? 60.f : 90.f);
+        beginPath(); roundedRect(cx - sw, cy + 44, 2 * sw, 10, 5);
+        fillColor(Color(T.band[2].red, T.band[2].green, T.band[2].blue, amt > 0 ? 0.35f : 0.12f)); fill();
+        Surface::text(*this, cx, cy + 68, "Sweet spot", 11, T.inkSoft, false);
+
+        // ---- controls ----
+        Surface::text(*this, kSpX + 22, kSpY + 26, "Surround Wrap", 14, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        Surface::text(*this, kSpX + 22, kSpY + 44, "Virtual surround on two speakers", 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        {
+            char b[24];
+            if (amt > 0.f) std::snprintf(b, sizeof b, "%.0f%%", vals[rWrap]); else std::snprintf(b, sizeof b, "Off");
+            Surface::text(*this, kSpX + kSpW * 0.5f, 258, b, 12, amt > 0.f ? T.ink : T.inkSoft, amt > 0.f);
+        }
+        Surface::text(*this, kSeatX, kSeatY - 16, "Seat", 12, T.ink, true, ALIGN_LEFT | ALIGN_MIDDLE);
+        static const char* seats[3] = { "Focused", "Normal", "Wide" };
+        const float segW = kSeatW / 3.f;
+        Surface::inset(*this, kSeatX, kSeatY, kSeatW, kSeatH, kSeatH * 0.5f, T.well);
+        Surface::raised(*this, kSeatX + 3 + seat * segW, kSeatY + 3, segW - 6, kSeatH - 6, (kSeatH - 6) * 0.5f, T.accent);
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kSeatX + segW * (i + 0.5f), kSeatY + kSeatH * 0.5f + 1, seats[i], 12.5f, i == seat ? textOn(T.accent) : T.inkSoft, true);
+        static const char* seatNote[3] = { "Strongest, for one head kept still.", "A good balance.", "Gentler, and it holds up if you lean." };
+        Surface::text(*this, kSeatX, kSeatY + kSeatH + 16, seatNote[seat], 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
+        const char* notes[3] = { "Sit centred between the speakers,", "facing them. Centred voices and mono", "stay as they are." };
+        for (int i = 0; i < 3; ++i)
+            Surface::text(*this, kSpX + 22, kSpY + kSpH - 62 + 16 * i, notes[i], 11, T.inkSoft, false, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     // ---------- detailed view ----------

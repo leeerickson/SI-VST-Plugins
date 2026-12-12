@@ -86,6 +86,17 @@ Measures each of your speakers in your room with sine sweeps and a measurement m
 
 The measurements and the correction are saved with your project. Projects saved with older versions keep their old correction until you measure again.
 
+**Surround Wrap (the Surround tab):** virtual surround on your two speakers, for one seat. Wide sounds, reverb and room ambience (the part of the mix that differs between left and right) are sent to virtual speakers beside you, behind you and above you, while the music still plays from your speakers as before. Centred sound, like voices, is untouched, and so is the mono fold-down apart from the added ambience.
+
+How it works: sound from the side or behind reaches your two ears at slightly different times and levels, and that difference is how you hear direction. Room EQ builds those cues from a model of a head, then adds crosstalk cancellation: each speaker also plays an inverted copy of what the other speaker sends, timed to arrive at your far ear just as the other speaker's sound does, so each ear gets only its own cues. This cancellation only adds up at your two ears, which is why it works for one seat.
+
+- **Surround Wrap:** how much (0% is off). **Behind** and **Above** set how much goes to those virtual speakers.
+- **Speaker angle:** how far each speaker is from straight ahead, as you see it from your seat (30° for the usual equal-sided triangle, about 10° to 15° for speakers either side of a screen). Closer-together speakers give a steadier effect.
+- **Seat:** *Focused* is strongest but needs your head centred and still; *Wide* is gentler and holds up if you lean.
+- Sit centred between the speakers, facing them. Off-centre it sounds like a wide stereo rather than surround. Height is the least reliable direction and varies from person to person.
+- It runs before the room correction, so the correction evens out the speakers it plays through, and it adds no latency to the music (the virtual speakers arrive 1 to 8 ms after it, like early reflections). The cancellation is limited to +6 dB and to 250 Hz to 7 kHz, so it never strains the speakers.
+- Surround Wrap only affects audio that goes through your DAW. The Equalizer APO export carries the room correction only.
+
 **Mic calibration:** measurement mics come with a calibration file that describes the mic's own small errors. For a Dayton Audio UMM-6, download yours from daytonaudio.com using the serial number on the mic. In Room EQ, click **Add mic file** in step 1 (or **Load mic file** in Detailed), then pick the file. Step 1 will show "Calibrated", and every measurement after that subtracts the mic's error. The file is saved with your project. It reads Dayton Audio, miniDSP UMIK, REW `.cal`/`.txt`, `.frd` and CSV files, including files with decimal commas. If the highs come out too bright or too dull after measuring, click **Flip sign** in Detailed: some makers publish the correction instead of the mic's own response.
 
 **Use the correction for all of Windows (Equalizer APO):** Room EQ only corrects audio that passes through your DAW. To correct everything your PC plays (YouTube, Spotify, games, calls), export the correction to [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), a free tool that applies an EQ to all Windows audio before it reaches the sound card. The exported file includes each speaker's own filters, level and delay.

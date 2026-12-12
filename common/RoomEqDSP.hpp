@@ -6,13 +6,15 @@
 //   audio thread. "Check result" measures the same way but through the correction.
 //   Apply:   per speaker, up to 20 parametric filters, a level trim and an alignment
 //            delay (from the fit, RoomFit.hpp), then the 32-band graphic EQ for the
-//            user's own adjustments, Strength and Output trim.
+//            user's own adjustments, Strength and Output trim. Surround Wrap (SurroundWrap.hpp)
+//            runs first, on the music, so the correction then evens out the speakers it plays through.
 #pragma once
 #include "DspCommon.hpp"
 #include "RoomParams.hpp"
 #include "RoomMeasure.hpp"
 #include "RoomSweep.hpp"
 #include "RoomFit.hpp"
+#include "SurroundWrap.hpp"
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -62,6 +64,7 @@ public:
         params[i] = v;
         if (i < (uint32_t)rMeasure || i == rAmount) eqDirty = true;
         if (i == rAlign && (old > 0.5f) != (v > 0.5f)) chainDirty = true;
+        if (i >= (uint32_t)rWrap && i <= (uint32_t)rSeat) setWrap();
         if ((i == rMeasure || i == rVerify) && v > 0.5f && old <= 0.5f) startMeasure(i == rVerify);
         if ((i == rMeasure || i == rVerify) && v <= 0.5f && status == kStatusMeasuring && verifying == (i == rVerify)) cancel();
     }
@@ -70,6 +73,8 @@ public:
     void setSampleRate(double fs) {
         fs_ = fs;
         rec.assign(sweep::makeSpec(fs, 15.0, -6.f).totalLen() + 16, 0.f);
+        surround.setSampleRate(fs);
+        setWrap();
         const size_t dl = (size_t)(kMaxDelayMs * 0.001 * fs) + 4;
         for (Chain& c : chains) for (int ch = 0; ch < 2; ++ch) c.line[ch].assign(dl, 0.f);
         eqDirty = true; chainDirty = true;
@@ -92,6 +97,7 @@ public:
     void reset() {
         for (int k = 0; k < kRoomBands; ++k) { eqL[k].reset(); eqR[k].reset(); }
         for (Chain& c : chains) c.clear();
+        surround.reset();
         updateEq();
         sTrim.setTime(fs_, 20.0); sTrim.snap(dbToGain(params[rOutputTrim]));
         sNoise.setTime(fs_, 30.0); sNoise.snap(0.f);
@@ -140,8 +146,10 @@ public:
                 }
                 if (!verifying) { outL[i] = L; outR[i] = R; continue; }   // raw speakers + room
             } else {
-                L = inL[i] + nz;   // test noise goes through the correction like music
-                R = inR[i] + nz;
+                L = inL[i]; R = inR[i];
+                surround.process(L, R);
+                L += nz;   // test noise goes through the correction like music
+                R += nz;
             }
             if (eqOn || (measuring && verifying)) {
                 float l1 = L, r1 = R;
@@ -243,6 +251,10 @@ private:
 
     double fs_ = 48000.0;
     PinkNoise noise;
+    wrap::SurroundWrap surround;
+    void setWrap() {
+        surround.set(params[rWrap] * 0.01f, params[rWrapRear] * 0.01f, params[rWrapHeight] * 0.01f, params[rSpkAngle], (int)std::lround(params[rSeat]));
+    }
     Biquad eqL[kRoomBands], eqR[kRoomBands];
     bool eqActive[kRoomBands] = {};
     bool eqDirty = true, eqDirty2 = false, chainDirty = true;
