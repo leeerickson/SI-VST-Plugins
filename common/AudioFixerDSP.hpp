@@ -79,6 +79,9 @@ public:
         sSub.setTime(fs_, sm);  sSub.snap(subGainFromParam());
         sAir.setTime(fs_, sm);  sAir.snap(airGainFromParam());
         sDepth.setTime(fs_, sm); sDepth.snap(depthGainFromParam());
+        sOct.setTime(fs_, sm);  sOct.snap(octGainFromParam());
+        sUp.setTime(fs_, sm);   sUp.snap(upGainFromParam());
+        sExc.setTime(fs_, sm);  sExc.snap(excGainFromParam());
         for (int b = 0; b < 4; ++b) {
             sBandGain[b].setTime(fs_, sm);  sBandGain[b].snap(params[bandParam(b, bGain)] + (b == 0 ? -4.f : b == 1 ? -1.5f : b == 2 ? 1.5f : 4.f) * params[pTone] * 0.01f);
             sWidth[b].setTime(fs_, sm);     sWidth[b].snap(params[bandParam(b, bWidth)] * 0.01f);
@@ -93,6 +96,7 @@ public:
         sSub.target = subGainFromParam();
         sAir.target = airGainFromParam();
         sDepth.target = depthGainFromParam();
+        sOct.target = octGainFromParam(); sUp.target = upGainFromParam(); sExc.target = excGainFromParam();
         float thr[4], slope[4], attC[4], relC[4];
         // simple-mode macros
         const float glueK = std::min(2.f, std::max(0.f, params[pGlue] / 50.f));   // 0..2, 1 = as set
@@ -189,7 +193,7 @@ public:
 
             // ---------- Sub octave (octave down, mono) ----------
             const float gSub = sSub.next();
-            const float gDepth = sDepth.next();
+            const float gDepth = sDepth.next(), gOct = sOct.next();
             float sub = 0.f;
             {
                 const float src = subSrcLP.process(subSrcHP.process(0.5f * (x[0] + x[1])));
@@ -208,11 +212,11 @@ public:
                 const float t2 = 2.f * d * d - 1.f, t3 = (4.f * d * d - 3.f) * d;
                 const float body = bodyLP.process(bodyHP.process((t2 * 0.8f + t3 * 0.5f) * subEnv));
                 // Depth adds more of the same harmonics on its own, without the octave below
-                sub = (oct * 0.5f + body * 1.2f) * gSub + body * gDepth;
+                sub = oct * gOct + body * 1.2f * gSub + body * gDepth;
             }
 
             // ---------- Air octave (octave up, per channel) ----------
-            const float gAir = sAir.next();
+            const float gAir = sAir.next(), gUp = sUp.next(), gExc = sExc.next();
             float y[2], enh[2];
             for (int c = 0; c < 2; ++c) {
                 Channel& C = ch[c];
@@ -222,13 +226,15 @@ public:
                 // analytic signal squared, re-normalised: doubles every frequency, keeps amplitude
                 const double mag = std::sqrt(I * I + Q * Q) + 1e-12;
                 const float up = (float)((I * I - Q * Q) / mag);
-                // exciter: normalised saturation of the top band adds harmonics in the audible air range
+                // exciter: normalised saturation of the top band adds harmonics in the audible air range.
+                // Most of the input itself is taken back out, so it adds harmonics rather than the original note.
                 const float a = std::fabs(src);
                 C.airEnv = a > C.airEnv ? envAtt * C.airEnv + (1 - envAtt) * a : envRel * C.airEnv + (1 - envRel) * a;
-                const float excite = C.exciteHP.process(std::tanh(3.f * src / (C.airEnv + 1e-4f)) * C.airEnv);
+                const float dn = src / (C.airEnv + 1e-4f);
+                const float excite = C.exciteHP.process((std::tanh(3.f * dn) - 1.0f * dn) * C.airEnv);
                 // gentle lift of the existing top end (a shelf made by adding a high-passed copy)
                 const float shelf = C.shelfHP.process(x[c]);
-                enh[c] = sub + (C.airOutHP.process(up) * 0.8f + excite * 0.6f + shelf * 0.9f) * gAir;
+                enh[c] = sub + C.airOutHP.process(up) * gUp + excite * gExc + shelf * 0.75f * gAir;
                 y[c] = x[c];   // Weight and Air are added after the compressor so it can't flatten them
             }
 
@@ -353,7 +359,7 @@ private:
     float bandEnvDb[4] = { 0, 0, 0, 0 };
     float bandDet[4]   = { 0, 0, 0, 0 };
     float limGain = 1.f;
-    Smoother sIn, sOut, sSub, sAir, sDepth, sBandGain[4], sWidth[4];
+    Smoother sIn, sOut, sSub, sAir, sDepth, sOct, sUp, sExc, sBandGain[4], sWidth[4];
 
     // live tools
     Biquad lcHP[2], hum[2][4];
@@ -368,6 +374,12 @@ private:
 
     float subGainFromParam() const { return params[pSubAmount] * 0.01f * 2.0f; }
     float airGainFromParam() const { return params[pAirAmount] * 0.01f * 1.2f; }
+    // Weight's octave below, Air's octave above and its exciter: strong early on the knob, matched to the Recital
+    // Show Player: at 30% Weight's sub note is about 2 dB under the bass and Air's octave about 2 dB under the highs;
+    // at 100% both are 4-5 dB over.
+    float octGainFromParam() const { return 2.72f * std::pow(std::max(0.f, params[pSubAmount] * 0.01f), 0.6f); }
+    float upGainFromParam() const  { return 3.10f * std::pow(std::max(0.f, params[pAirAmount] * 0.01f), 0.7f); }
+    float excGainFromParam() const { return 4.40f * std::pow(std::max(0.f, params[pAirAmount] * 0.01f), 0.4f); }
     float depthGainFromParam() const { return params[pDepth] * 0.01f * 2.4f; }   // 30% = about what Weight 30% adds
 
     void updateFilters(bool hard) {
