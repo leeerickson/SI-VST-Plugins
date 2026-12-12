@@ -78,6 +78,7 @@ public:
         sOut.setTime(fs_, sm);  sOut.snap(dbToGain(params[pOutputGain]));
         sSub.setTime(fs_, sm);  sSub.snap(subGainFromParam());
         sAir.setTime(fs_, sm);  sAir.snap(airGainFromParam());
+        sDepth.setTime(fs_, sm); sDepth.snap(depthGainFromParam());
         for (int b = 0; b < 4; ++b) {
             sBandGain[b].setTime(fs_, sm);  sBandGain[b].snap(params[bandParam(b, bGain)] + (b == 0 ? -4.f : b == 1 ? -1.5f : b == 2 ? 1.5f : 4.f) * params[pTone] * 0.01f);
             sWidth[b].setTime(fs_, sm);     sWidth[b].snap(params[bandParam(b, bWidth)] * 0.01f);
@@ -91,6 +92,7 @@ public:
         sOut.target = dbToGain(params[pOutputGain]);
         sSub.target = subGainFromParam();
         sAir.target = airGainFromParam();
+        sDepth.target = depthGainFromParam();
         float thr[4], slope[4], attC[4], relC[4];
         // simple-mode macros
         const float glueK = std::min(2.f, std::max(0.f, params[pGlue] / 50.f));   // 0..2, 1 = as set
@@ -187,6 +189,7 @@ public:
 
             // ---------- Sub octave (octave down, mono) ----------
             const float gSub = sSub.next();
+            const float gDepth = sDepth.next();
             float sub = 0.f;
             {
                 const float src = subSrcLP.process(subSrcHP.process(0.5f * (x[0] + x[1])));
@@ -204,7 +207,8 @@ public:
                 const float d = std::max(-1.f, std::min(1.f, src / (subEnv * 1.15f + 1e-4f)));
                 const float t2 = 2.f * d * d - 1.f, t3 = (4.f * d * d - 3.f) * d;
                 const float body = bodyLP.process(bodyHP.process((t2 * 0.8f + t3 * 0.5f) * subEnv));
-                sub = (oct * 0.5f + body * 1.2f) * gSub;
+                // Depth adds more of the same harmonics on its own, without the octave below
+                sub = (oct * 0.5f + body * 1.2f) * gSub + body * gDepth;
             }
 
             // ---------- Air octave (octave up, per channel) ----------
@@ -349,7 +353,7 @@ private:
     float bandEnvDb[4] = { 0, 0, 0, 0 };
     float bandDet[4]   = { 0, 0, 0, 0 };
     float limGain = 1.f;
-    Smoother sIn, sOut, sSub, sAir, sBandGain[4], sWidth[4];
+    Smoother sIn, sOut, sSub, sAir, sDepth, sBandGain[4], sWidth[4];
 
     // live tools
     Biquad lcHP[2], hum[2][4];
@@ -364,6 +368,7 @@ private:
 
     float subGainFromParam() const { return params[pSubAmount] * 0.01f * 2.0f; }
     float airGainFromParam() const { return params[pAirAmount] * 0.01f * 1.2f; }
+    float depthGainFromParam() const { return params[pDepth] * 0.01f * 2.4f; }   // 30% = about what Weight 30% adds
 
     void updateFilters(bool hard) {
         fFiltersDirty = false;

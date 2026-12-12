@@ -89,13 +89,15 @@ public:
 
         // ---- detailed view ----
         const float ry = 128;
-        float x = 72;
-        surf.add(kKnob, pInputGain, x, ry, 18, 0, "Input",      descFor(pInputGain), T.ink, 2); x += 104;
-        surf.add(kKnob, pSubFreq,   x, ry, 18, 0, "Weight from", descFor(pSubFreq),  T.band[0], 2); x += 104;
-        surf.add(kKnob, pAirFreq,   x, ry, 18, 0, "Air from",   descFor(pAirFreq),   T.band[3], 2); x += 104;
-        surf.add(kKnob, pXover1,    x, ry, 18, 0, "Split 1",    descFor(pXover1),    T.ink, 2); x += 104;
-        surf.add(kKnob, pXover2,    x, ry, 18, 0, "Split 2",    descFor(pXover2),    T.ink, 2); x += 104;
-        surf.add(kKnob, pXover3,    x, ry, 18, 0, "Split 3",    descFor(pXover3),    T.ink, 2); x += 104;
+        float x = 68;
+        const float dx = 94;
+        surf.add(kKnob, pInputGain, x, ry, 18, 0, "Input",      descFor(pInputGain), T.ink, 2); x += dx;
+        surf.add(kKnob, pSubFreq,   x, ry, 18, 0, "Weight from", descFor(pSubFreq),  T.band[0], 2); x += dx;
+        surf.add(kKnob, pDepth,     x, ry, 18, 0, "Depth",      descFor(pDepth),     T.band[0], 2).hint = "Bass harmonics for small speakers"; x += dx;
+        surf.add(kKnob, pAirFreq,   x, ry, 18, 0, "Air from",   descFor(pAirFreq),   T.band[3], 2); x += dx;
+        surf.add(kKnob, pXover1,    x, ry, 18, 0, "Split 1",    descFor(pXover1),    T.ink, 2); x += dx;
+        surf.add(kKnob, pXover2,    x, ry, 18, 0, "Split 2",    descFor(pXover2),    T.ink, 2); x += dx;
+        surf.add(kKnob, pXover3,    x, ry, 18, 0, "Split 3",    descFor(pXover3),    T.ink, 2); x += dx;
         surf.add(kKnob, pCeiling,   x, ry, 18, 0, "Ceiling",    descFor(pCeiling),   T.onAir, 2); x += 92;
         surf.add(kToggle, pLimiterOn, x - 18, ry - 12, 110, 24, "Limiter", descFor(pLimiterOn), T.onAir, 2);
 

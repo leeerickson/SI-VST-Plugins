@@ -7,6 +7,8 @@ include dpf/Makefile.base.mk
 
 all: dgl plugins
 
+.PHONY: wasm
+
 # Apply our small DPF patches once (safe to run again)
 patch-dpf:
 	@for p in patches/*.patch; do \
@@ -53,6 +55,11 @@ test:
 	$(CXX) -O2 -std=c++11 -o bin-test-extras test/test_extras.cpp && ./bin-test-extras
 	mkdir -p build-test && for f in $(RNNOISE_SRC); do $(CC) -O2 -w -Ithirdparty/rnnoise/include -c thirdparty/rnnoise/src/$$f.c -o build-test/$$f.o || exit 1; done
 	$(CXX) -O2 -std=c++17 -Ithirdparty/rnnoise/include -o bin-test-voicestudio test/test_voicestudio.cpp build-test/*.o -lm && ./bin-test-voicestudio
+
+# App modules (WebAssembly) for the Recital Show Player: wasm/build.sh, then their test
+wasm:
+	wasm/build.sh
+	node test/test_wasm.js
 
 # Independent loudness check against pyloudnorm (pip install numpy pyloudnorm)
 xcheck:

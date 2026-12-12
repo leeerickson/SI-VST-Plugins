@@ -224,6 +224,18 @@ int main() {
         check(std::fabs(r.meterRider - before) < 0.5f, "Level: holds its gain through silence (dB change)", r.meterRider - before);
     }
 
+    // 13) Depth: bass harmonics on their own (no octave below); 0% changes nothing
+    {
+        AudioFixerEngine e; e.setSampleRate(FS); neutral(e); e.setParam(pDepth, 60.f); e.setParam(pSubFreq, 150.f); e.reset();
+        auto L = sine(100, 0.25, 96000), R = L; std::vector<float> oL, oR; run(e, L, R, oL, oR);
+        const double h2 = toneAmp(oL, 24000, 200), a50 = toneAmp(oL, 24000, 50);
+        check(h2 > 0.03, "Depth: adds the 200 Hz harmonic (amp)", h2);
+        check(a50 < 0.003, "Depth: no octave below (50 Hz amp)", a50);
+        AudioFixerEngine z; z.setSampleRate(FS); neutral(z); z.setParam(pSubFreq, 150.f); z.reset();
+        std::vector<float> zL, zR; run(z, L, R, zL, zR);
+        check(toneAmp(zL, 24000, 200) < 0.002, "Depth 0%: no harmonics (200 Hz amp)", toneAmp(zL, 24000, 200));
+    }
+
     std::printf("\n%s (%d failures)\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED", failures);
     return failures ? 1 : 0;
 }

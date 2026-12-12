@@ -40,7 +40,7 @@ An all-in-one fixer for a mix or a master. The **Simple** view has six controls:
 | Smooth | Softens harsh S sounds (de-esser) |
 | Level | Rides your volume toward a loudness target, with a picker for -14 / -16 / -18 / -23 LUFS and a live loudness readout |
 
-The Live tools (Clean, Smooth, Level) add no delay and do nothing at 0%. In the Detailed view you can set the low-cut frequency, hum (Off / 50 Hz / 60 Hz), where the gate opens and how fast it closes, where S sounds sit, and how quickly Level rides.
+The Live tools (Clean, Smooth, Level) add no delay and do nothing at 0%. In the Detailed view you can set **Depth** (more of Weight's bass harmonics, without the octave below, for small speakers that can't play deep bass), the low-cut frequency, hum (Off / 50 Hz / 60 Hz), where the gate opens and how fast it closes, where S sounds sit, and how quickly Level rides.
 
 The shapes in the middle are your four bands, live. A shape's width is its stereo width and its height is its level, and a lid pressing down on it means that band is being compressed. Switch to **Detailed** to set everything per band.
 
@@ -309,6 +309,7 @@ The partner to SI Harmony. Put it on the track you want SI Harmony to follow and
 ```bash
 git clone --recursive <this repo>
 make test                    # offline DSP tests (incl. mono-fold checks of the wide plugins)
+make wasm                    # Audio Fixer and Mid Verb as app modules for the Recital Show Player (wasm/README.md)
 make xcheck                  # SI Leveler's loudness against pyloudnorm (needs numpy, pyloudnorm)
 make                         # native build (Linux)
 # Windows 64-bit from Linux:
@@ -317,4 +318,4 @@ make WINDOWS=true CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ AR=x86_64
 
 Look: a dark StreamingIdiot theme matching the logo, with a signature colour per plugin (Audio Fixer orange, Room EQ cyan, Mid Verb purple, Voice Studio green, Mid Echo gold, Upmixer sky blue to pink, SI Chorus aqua to violet, SI Flanger pink to amber, SI Delay blue to aqua, SI Reverb lavender to ice, SI Compressor red to orange, SI EQ lime to blue, SI Orbit acid green to magenta, SI Harmony rose). Each plugin has its own logo: a tilted gradient tile with speed streaks and a white glyph, after the StreamingIdiot camera. UI typeface: Bai Jamjuree (SIL Open Font License, see `common/fonts/`). Voice Studio includes RNNoise v0.1.1 (BSD-3-Clause, see `thirdparty/rnnoise/`). Genre loudness targets, the AI-vocal polish settings, the dull-voice exciter and the mono-fold check follow [bitwize-music](https://github.com/bitwize-music-studio/claude-ai-music-skills) (CC0), and the harmony styles its genre notes.
 
-Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer and a zip. That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).
+Every push to GitHub builds the Windows plugins and the installer (`.github/workflows/build.yml`); they are under the run's **Artifacts**. To publish a release, go to **Actions → Build plugins → Run workflow** (leave *publish* ticked) on the `main` branch: it builds everything and publishes a GitHub Release named after the version in `common/Version.hpp` (for example `v1.4.0`), with the installer, a zip and the two app modules (`si-audio-fixer.wasm`, `si-mid-verb.wasm`, which the Recital Show Player offers as an effects update). That's what the **Releases → latest** link points to. It refuses to overwrite a version that's already out, so raise the version first for a new release. Pushing a tag such as `v1.5.0`, or creating a release on github.com, works too. The installer script is `installer/StreamingIdiot.iss` (Inno Setup 6).

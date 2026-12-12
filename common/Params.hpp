@@ -39,6 +39,8 @@ enum ParamId : uint32_t {
     pLevelSpeed,  // seconds
     // live-tool meters
     pGateGR, pDeessGR, pRiderGain, pLoudness,
+    // appended in 1.10 (earlier sessions keep their parameter numbers)
+    pDepth,       // 0..100: extra bass harmonics (90-320 Hz) on top of Weight, for small speakers
 
     kParamCount
 };
@@ -100,6 +102,7 @@ inline ParamInfo getParamInfo(uint32_t i)
     case pDeessGR:     return { "De-ess GR",    "deess_gr",  "dB",   0.f,  24.f,    0.f, false, false, true };
     case pRiderGain:   return { "Rider Gain",   "rider",     "dB", -12.f,  12.f,    0.f, false, false, true };
     case pLoudness:    return { "Loudness",     "lufs",      "LUFS",-70.f,  0.f,  -70.f, false, false, true };
+    case pDepth:       return { "Depth",        "depth",     "%",    0.f, 100.f,    0.f, false, false, false };
     case pGR1:       return { "GR Low",        "gr1",      "dB",   0.f,  30.f,    0.f, false, false, true };
     case pGR2:       return { "GR LowMid",     "gr2",      "dB",   0.f,  30.f,    0.f, false, false, true };
     case pGR3:       return { "GR HighMid",    "gr3",      "dB",   0.f,  30.f,    0.f, false, false, true };
