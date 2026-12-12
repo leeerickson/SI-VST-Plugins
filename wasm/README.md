@@ -16,7 +16,7 @@ A module is one `.wasm` file with no other files. Its only imports are `wasi_sna
 | Export | What it does |
 |---|---|
 | `si_abi()` | Interface version, now 1. A host refuses a module whose version it doesn't know. |
-| `si_id()`, `si_name()`, `si_version()` | Pointers to C strings: `si.audiofixer` / `si.midverb` / `si.roomeq`, the display name, and the version (`1.10.0`). |
+| `si_id()`, `si_name()`, `si_version()` | Pointers to C strings: `si.audiofixer` / `si.midverb` / `si.roomeq`, the display name, and the version (`1.11.0`). |
 | `si_param_count()` | Number of parameters: the plugin's, with the same numbers, ranges and defaults. |
 | `si_param_name(i)`, `si_param_symbol(i)`, `si_param_unit(i)` | C strings. Hosts should find parameters by symbol, not number. |
 | `si_param_min(i)`, `si_param_max(i)`, `si_param_def(i)` | Range and default. |
