@@ -29,6 +29,7 @@ enum RoomParamId : uint32_t {
     rBassShelf,                      // extra bass on top of the target (dB)
     rAlign,                          // delay the nearer speaker so both arrive together
     rVerify,                         // 0 -> 1 edge: measure through the correction (Check result)
+    rDecay,                          // Bass decay: how far ringing room modes are shortened (%)
     kRoomParamCount
 };
 
@@ -94,6 +95,7 @@ inline RoomParamInfo getRoomParamInfo(uint32_t i)
     case rBassShelf:   set("Extra Bass",   "bassshelf", "dB",   0.f,   8.f,     0.f); break;
     case rAlign:       set("Align Speakers","align",    "",     0.f,   1.f,     1.f, true); break;
     case rVerify:      set("Check Result", "verify",    "",     0.f,   1.f,     0.f, true); break;
+    case rDecay:       set("Bass Decay",   "bassdecay", "%",    0.f, 100.f,    70.f); break;
     default:           set("?", "unknown", "", 0.f, 1.f, 0.f); break;
     }
     return p;
