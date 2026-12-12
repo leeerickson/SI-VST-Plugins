@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <algorithm>
 #include "FontData.hpp"
 #include "LogoData.hpp"
 #include "Version.hpp"
@@ -144,6 +145,18 @@ inline std::string formatValue(const Desc& d, float v) {
     else if (u == "int") std::snprintf(buf, sizeof buf, "%.0f", v);
     else if (u == "focus") { if (std::fabs(v) < 2.f) std::snprintf(buf, sizeof buf, "Neutral"); else std::snprintf(buf, sizeof buf, "%s %.0f", v > 0 ? "Pop" : "Blend", std::fabs(v)); }
     else if (u == "pan") { if (std::fabs(v) < 2.f) std::snprintf(buf, sizeof buf, "Centre"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "L" : "R", std::fabs(v)); }
+    else if (u == "st")  { if (std::fabs(v) < 0.05f) std::snprintf(buf, sizeof buf, "0 st"); else std::snprintf(buf, sizeof buf, "%+.1f st", v); }
+    else if (u == "vowel") {   // SI Harmony's vowel synth: 0..4 = ah eh ee oh oo
+        static const char* const vw[5] = { "ah", "eh", "ee", "oh", "oo" };
+        const float c = std::fmax(0.f, std::fmin(4.f, v)); const int i = (int)std::lround(c);
+        if (std::fabs(c - i) < 0.15f) std::snprintf(buf, sizeof buf, "%s", vw[i]);
+        else std::snprintf(buf, sizeof buf, "%s > %s", vw[(int)c], vw[std::min(4, (int)c + 1)]);
+    }
+    else if (u == "lphp") {    // a bipolar filter: low-pass to the left, high-pass to the right
+        if (std::fabs(v) < 1.f) std::snprintf(buf, sizeof buf, "Off");
+        else { const double f = v < 0 ? 20000.0 * std::pow(300.0 / 20000.0, -v * 0.01) : 20.0 * std::pow(150.0, v * 0.01);
+               if (f >= 1000.0) std::snprintf(buf, sizeof buf, "%s %.1fk", v < 0 ? "LP" : "HP", f / 1000.0); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "LP" : "HP", f); }
+    }
     else if (u == "s")   std::snprintf(buf, sizeof buf, "%.0f s", v);
     else if (u == "sec") std::snprintf(buf, sizeof buf, v < 10.f ? "%.1f s" : "%.0f s", v);
     else if (u == "tilt"){ if (std::fabs(v) < 0.5f) std::snprintf(buf, sizeof buf, "Neutral"); else std::snprintf(buf, sizeof buf, "%s %.0f", v < 0 ? "Darker" : "Brighter", std::fabs(v)); }

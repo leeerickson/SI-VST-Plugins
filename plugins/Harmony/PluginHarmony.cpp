@@ -107,6 +107,13 @@ protected:
         if (lat != lastLatency) { lastLatency = lat; setLatency(lat); bypass.setLatency(lat); }
         AFX_FTZ_ON();
         const double fs = getSampleRate();
+        {   // the tempo and the beat, for the synth's Chop and Delay
+            const TimePosition& tp = getTimePosition();
+            if (tp.bbt.valid) {
+                const double beat = (tp.bbt.bar - 1) * (double)tp.bbt.beatsPerBar + (tp.bbt.beat - 1) + tp.bbt.tick / tp.bbt.ticksPerBeat;
+                engine.setTransport(tp.bbt.beatsPerMinute, beat, tp.playing);
+            } else engine.setTransport(0.0, 0.0, false);
+        }
         uint32_t mi = 0;
         const float* ip[4]; float* op[2];
         for (uint32_t off = 0; off < frames; ) {
