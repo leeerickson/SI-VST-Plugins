@@ -1,7 +1,7 @@
 // Generic DPF wrapper for the SI effect plugins. Define before including:
 //   FX_ENGINE  engine class (afx::...): kCount, static info(i), params[], setParam(), setSampleRate(),
 //              reset(), process(inL, inR, outL, outR, n), output(i) for meter params,
-//              optional setTempo(bpm) when FX_WANT_TEMPO is 1, kLatency when FX_LATENCY is 1
+//              optional setTempo(bpm) when FX_WANT_TEMPO is 1, setPlaying(bool) when FX_WANT_TRANSPORT is 1, kLatency when FX_LATENCY is 1
 //   FX_LABEL, FX_DESCRIPTION
 #include "DistrhoPlugin.hpp"
 #include "Version.hpp"
@@ -21,6 +21,10 @@
 #endif
 #ifndef FX_LATENCY
 # define FX_LATENCY 0
+#endif
+// FX_WANT_TRANSPORT 1: the engine has setPlaying(bool), told whether the host's transport is rolling
+#ifndef FX_WANT_TRANSPORT
+# define FX_WANT_TRANSPORT 0
 #endif
 // FX_DYNAMIC_LATENCY 1: the engine has latency() (samples), which can change with its settings
 #ifndef FX_DYNAMIC_LATENCY
@@ -113,6 +117,9 @@ protected:
 #if FX_WANT_TEMPO
         const TimePosition& tp = getTimePosition();
         if (tp.bbt.valid) engine->setTempo(tp.bbt.beatsPerMinute);
+#endif
+#if FX_WANT_TRANSPORT
+        engine->setPlaying(getTimePosition().playing);
 #endif
 #if FX_DYNAMIC_LATENCY
         const uint32_t lat = engine->latency();
