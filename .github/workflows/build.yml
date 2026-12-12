@@ -306,7 +306,7 @@ jobs:
 
           Prefer to copy files yourself? Download the `.zip` and see the README for where each format goes.
 
-          `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` are the same effects (and Room EQ's measurement) for the Recital Show Player, which picks them up as an effects update. You don't need them for a DAW or OBS.
+          `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` are the same effects (and Room EQ's measurement, Bass decay and Surround Wrap) for the Recital Show Player, which picks them up as an effects update. You don't need them for a DAW or OBS.
           EOF
           if [ "$(cat out/signed.txt 2>/dev/null)" = true ]; then
             note="The installer and every plugin are code-signed by StreamingIdiot."
