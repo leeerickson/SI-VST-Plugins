@@ -17,7 +17,9 @@ endif
 
 TARGETS = vst3 clap vst2
 
-ifneq ($(WINDOWS),true)
+# no Audio Unit: DPF's AU wrapper has no sidechain bus, and this plugin needs one (VST3/CLAP/VST2 on Mac)
+ifeq ($(MACOS),true)
+else ifneq ($(WINDOWS),true)
 TARGETS += lv2_sep
 endif
 

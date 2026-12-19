@@ -1,6 +1,6 @@
 # StreamingIdiot Plugins
 
-Twenty audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://github.com/DISTRHO/DPF).
+Twenty audio effect plugins (VST3, VST2 and CLAP on Windows and Mac, plus Audio Unit on Mac), built with [DPF](https://github.com/DISTRHO/DPF).
 
 ## Install (Windows)
 
@@ -17,6 +17,21 @@ Twenty audio effect plugins (VST3, VST2 and CLAP), built with [DPF](https://gith
 | CLAP | `C:\Program Files\Common Files\CLAP\StreamingIdiot` | Bitwig, REAPER |
 
 Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy files by hand? The release also has a `.zip` with `VST3`, `VST2` and `CLAP` folders; copy them to the places above.
+
+## Install (Mac)
+
+1. From **[Releases → latest](https://github.com/leeerickson/SI-VST-Plugins/releases/latest)** download `StreamingIdiot-Plugins-…-macOS.pkg`.
+2. Open it and follow the steps (click **Customize** to leave out formats). If macOS says it can't check the installer, right-click it and choose **Open**.
+3. Rescan plugins in your host (Logic Pro and GarageBand find the Audio Units by themselves after a restart).
+
+| Format | Installed to | For |
+|---|---|---|
+| Audio Unit | `/Library/Audio/Plug-Ins/Components` | Logic Pro, GarageBand, MainStage |
+| VST3 | `/Library/Audio/Plug-Ins/VST3` | Audition, Premiere, most DAWs |
+| VST2 | `/Library/Audio/Plug-Ins/VST` | OBS Studio, older hosts |
+| CLAP | `/Library/Audio/Plug-Ins/CLAP` | Bitwig, REAPER |
+
+Every plugin is universal (Apple Silicon and Intel), macOS 10.15 or newer. Room EQ, SI Talkover, SI Harmony and SI Tune take a sidechain input, so on Mac they come as VST3, CLAP and VST2 but not as Audio Units (use them in REAPER, Ableton Live, Bitwig, Audition or OBS; Logic only loads Audio Units). The release also has a `.zip` of the bundles to copy by hand. The Mac build is made by the `mac` job in `.github/workflows/build.yml`, which also checks every Audio Unit with Apple's `auval`. With the `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` secrets (the same ones StreamScope uses) the plugins are signed with the Developer ID certificate and notarized; a "Developer ID Installer" certificate in the same .p12 also signs the .pkg.
 
 ### In every plugin
 - **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
