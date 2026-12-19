@@ -68,10 +68,20 @@ for fmt in VST3:VST3 AU:Components CLAP:CLAP VST2:VST; do
   ditto "$SRC/$name" "$root"
   pkgbuild --analyze --root "$root" "$WORK/$name.plist" >/dev/null
   # install exactly where we say, even if an older copy was moved somewhere else
-  n=$(/usr/libexec/PlistBuddy -c "Print" "$WORK/$name.plist" | grep -c "RootRelativeBundlePath" || true)
-  for ((i = 0; i < n; i++)); do
-    /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$WORK/$name.plist"
-  done
+  python3 - "$WORK/$name.plist" <<'PY'
+import plistlib, sys
+p = sys.argv[1]
+with open(p, "rb") as fh:
+    items = plistlib.load(fh)
+def fix(entries):
+    for e in entries:
+        if "BundleIsRelocatable" in e:
+            e["BundleIsRelocatable"] = False
+        fix(e.get("ChildBundles", []))
+fix(items)
+with open(p, "wb") as fh:
+    plistlib.dump(items, fh)
+PY
   pkgbuild --root "$root" --component-plist "$WORK/$name.plist" --install-location "/Library/Audio/Plug-Ins/$dest" \
     --identifier "com.streamingidiot.plugins.$lname" --version "$VERSION" "$WORK/$name.pkg" >/dev/null
   CHOICES+=("$name")
