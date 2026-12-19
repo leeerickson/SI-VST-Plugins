@@ -11,6 +11,9 @@ Click "Customize" in the installer to leave out formats you don't use.
 By hand: unzip the .zip and copy the folders' contents to the places above (or to the same folders under
 ~/Library/Audio/Plug-Ins for just your account). Then restart or rescan plugins in your host.
 
+Room EQ, SI Talkover, SI Harmony and SI Tune have no Audio Unit version (they need a sidechain input):
+use their VST3, CLAP or VST2 version.
+
 Every plugin is universal: it runs natively on Apple Silicon and Intel Macs, macOS 10.15 or newer.
 
 If macOS says it can't check the installer (builds that aren't notarized yet): right-click the .pkg, choose

@@ -13,8 +13,8 @@ BUILD_CXX_FLAGS += -I../../common
 # single-binary formats only (the UI lists capture devices through the plugin's MicCapture code)
 TARGETS = vst3 clap vst2
 
+# no Audio Unit on Mac: DPF's AU wrapper has no sidechain bus (Room EQ's inputs 3-4); VST3/CLAP/VST2 only
 ifeq ($(MACOS),true)
-TARGETS += au
 LINK_FLAGS += -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
 endif
 

@@ -12,8 +12,8 @@ BUILD_CXX_FLAGS += -I../../common
 
 TARGETS = vst3 clap vst2
 
+# no Audio Unit: DPF's AU wrapper has no sidechain bus, and this plugin needs one (VST3/CLAP/VST2 on Mac)
 ifeq ($(MACOS),true)
-TARGETS += au
 else ifneq ($(WINDOWS),true)
 TARGETS += lv2_sep
 endif

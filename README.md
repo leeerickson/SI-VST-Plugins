@@ -31,7 +31,7 @@ Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy file
 | VST2 | `/Library/Audio/Plug-Ins/VST` | OBS Studio, older hosts |
 | CLAP | `/Library/Audio/Plug-Ins/CLAP` | Bitwig, REAPER |
 
-Every plugin is universal (Apple Silicon and Intel), macOS 10.15 or newer. The release also has a `.zip` of the bundles to copy by hand. The Mac build is made by the `mac` job in `.github/workflows/build.yml`, which also checks every Audio Unit with Apple's `auval`. With the `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` secrets (the same ones StreamScope uses) the plugins are signed with the Developer ID certificate and notarized; a "Developer ID Installer" certificate in the same .p12 also signs the .pkg.
+Every plugin is universal (Apple Silicon and Intel), macOS 10.15 or newer. Room EQ, SI Talkover, SI Harmony and SI Tune take a sidechain input, so on Mac they come as VST3, CLAP and VST2 but not as Audio Units (use them in REAPER, Ableton Live, Bitwig, Audition or OBS; Logic only loads Audio Units). The release also has a `.zip` of the bundles to copy by hand. The Mac build is made by the `mac` job in `.github/workflows/build.yml`, which also checks every Audio Unit with Apple's `auval`. With the `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` secrets (the same ones StreamScope uses) the plugins are signed with the Developer ID certificate and notarized; a "Developer ID Installer" certificate in the same .p12 also signs the .pkg.
 
 ### In every plugin
 - **Smooth controls:** knob moves and automation glide over about 25 ms, so sweeping a filter or gain never zips or clicks.
