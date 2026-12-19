@@ -75,7 +75,7 @@ with open(p, "rb") as fh:
     items = plistlib.load(fh)
 def fix(entries):
     for e in entries:
-        if "BundleIsRelocatable" in e:
+        if "RootRelativeBundlePath" in e:
             e["BundleIsRelocatable"] = False
         fix(e.get("ChildBundles", []))
 fix(items)
