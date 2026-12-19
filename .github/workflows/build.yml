@@ -225,6 +225,142 @@ jobs:
             out/*.exe
             out/signed.txt
 
+  # macOS: universal (Apple Silicon + Intel) VST3, Audio Unit, CLAP and VST2, as a .pkg installer and a .zip.
+  # Signed with the Developer ID certificate and notarized by Apple when these secrets exist (the same five
+  # StreamScope uses); otherwise ad-hoc signed:
+  #   MAC_CERT_P12_BASE64  the "Developer ID Application" certificate + private key exported as .p12, base64
+  #                        (put the "Developer ID Installer" certificate in the same .p12 to sign the .pkg too)
+  #   MAC_CERT_PASSWORD    the password chosen when exporting the .p12
+  #   APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID   for notarization
+  mac:
+    name: macOS VST3 + AU + CLAP + VST2 (universal)
+    runs-on: macos-15
+    env:
+      HAS_MAC_CERT: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build (universal arm64 + x86_64, macOS 10.15+)
+        run: make -j3 macos-universal-10.15
+
+      - name: Check every plugin binary has both architectures
+        run: |
+          set -e
+          n=0
+          for f in bin/*.vst3/Contents/MacOS/* bin/*.component/Contents/MacOS/* bin/*.clap/Contents/MacOS/* bin/*.vst/Contents/MacOS/*; do
+            a=$(lipo -archs "$f"); echo "$a  $f"
+            case "$a" in *x86_64*arm64*|*arm64*x86_64*) n=$((n+1)) ;; *) echo "::error::$f is not universal"; exit 1 ;; esac
+          done
+          echo "$n universal binaries"
+
+      - name: Package the bundles by format
+        run: |
+          set -e
+          mkdir -p dist-mac/VST3 dist-mac/AU dist-mac/CLAP dist-mac/VST2
+          while IFS='|' read -r sym disp; do
+            [ -z "$sym" ] && continue
+            case "$disp" in "SI "*) v2="$disp" ;; *) v2="SI $disp" ;; esac
+            cp -R "bin/$sym.vst3" dist-mac/VST3/
+            cp -R "bin/$sym.component" dist-mac/AU/
+            cp -R "bin/$sym.clap" dist-mac/CLAP/
+            cp -R "bin/$sym.vst" "dist-mac/VST2/$v2.vst"
+          done <<'EOF'
+          si_voicestudio|Voice Studio
+          si_audiofixer|Audio Fixer
+          si_roomeq|Room EQ
+          si_midverb|Mid Verb
+          si_midecho|Mid Echo
+          si_upmixer|Upmixer
+          si_orbit|SI Orbit
+          si_leveler|SI Leveler
+          si_limiter|SI Limiter
+          si_meter|SI Meter
+          si_harmony|SI Harmony
+          si_tune|SI Tune
+          si_chord_sender|SI Chord Sender
+          si_talkover|SI Talkover
+          si_chorus|SI Chorus
+          si_flanger|SI Flanger
+          si_delay|SI Delay
+          si_reverb|SI Reverb
+          si_compressor|SI Compressor
+          si_eq|SI EQ
+          EOF
+          cp README.md dist-mac/
+          cp LICENSE dist-mac/LICENSE.txt
+          cp installer/mac/README-mac.txt dist-mac/
+          for d in VST3 AU CLAP VST2; do echo "$d: $(ls dist-mac/$d | wc -l)"; done
+
+      - name: Validate the Audio Units (auval)
+        run: |
+          set -e
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R dist-mac/AU/*.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i StId | tee au-list.txt
+          found=$(wc -l < au-list.txt | tr -d ' ')
+          echo "$found Audio Units registered"
+          [ "$found" -ge 20 ] || { echo "::error::expected 20 Audio Units, found $found"; exit 1; }
+          bad=0
+          while read -r type sub manu rest; do
+            if auval -v "$type" "$sub" "$manu" > "auval-$sub.log" 2>&1; then echo "PASS  $type $sub $manu  $rest"
+            else echo "FAIL  $type $sub $manu  $rest"; tail -30 "auval-$sub.log"; bad=$((bad+1)); fi
+          done < au-list.txt
+          [ $bad = 0 ] || { echo "::error::$bad Audio Unit(s) failed auval"; exit 1; }
+
+      - name: Import the Developer ID certificates into a temporary keychain
+        if: ${{ env.HAS_MAC_CERT == 'true' }}
+        env:
+          P12_B64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          P12_PASS: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KCPASS=$(uuidgen)
+          echo "$P12_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCPASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASS" -A -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple:,productbuild: -k "$KCPASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          ID=$(security find-identity -v -p codesigning "$KC" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+          [ -n "$ID" ] || { echo "No 'Developer ID Application' identity in the .p12"; exit 1; }
+          echo "MAC_SIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
+          INST=$(security find-identity -v "$KC" | grep "Developer ID Installer" | head -1 | sed -E 's/.*"(.*)"/\1/' || true)
+          [ -n "$INST" ] && echo "MAC_INSTALLER_IDENTITY=$INST" >> "$GITHUB_ENV" || echo "(no Developer ID Installer certificate: the .pkg stays unsigned)"
+
+      - name: Sign, notarize, and make the installer (.pkg) and zip
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          v=$(grep -E 'define SI_VERSION_(MAJOR|MINOR|PATCH) ' common/Version.hpp | awk '{print $3}' | paste -sd. -)
+          installer/mac/package.sh "$v"
+
+      - name: Check the installer installs (to a scratch disk image)
+        run: |
+          set -e
+          pkg=$(ls out-mac/*.pkg)
+          pkgutil --payload-files "$pkg" | grep -c "\.component/Contents/MacOS/" | xargs echo "AU binaries in the installer:"
+          sudo installer -pkg "$pkg" -target / >/dev/null
+          ls /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components /Library/Audio/Plug-Ins/CLAP /Library/Audio/Plug-Ins/VST | head -100
+          test -d /Library/Audio/Plug-Ins/Components/si_eq.component && test -d /Library/Audio/Plug-Ins/VST3/si_eq.vst3
+
+      - name: Remove the temporary keychain
+        if: ${{ always() && env.HAS_MAC_CERT == 'true' }}
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamingIdiot-Plugins-macOS
+          path: |
+            out-mac/*.pkg
+            out-mac/*.zip
+
   modules:
     name: App modules (WebAssembly)
     runs-on: ubuntu-24.04
@@ -250,7 +386,7 @@ jobs:
     if: >-
       startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish)
-    needs: [windows, installer, modules]
+    needs: [windows, installer, modules, mac]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -292,6 +428,11 @@ jobs:
           name: StreamingIdiot-App-Modules
           path: modules
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: StreamingIdiot-Plugins-macOS
+          path: mac
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -304,6 +445,8 @@ jobs:
 
           WINDOWS_NOTE
 
+          **Mac:** download `StreamingIdiot-Plugins-….-macOS.pkg`, open it and follow the steps (VST3, Audio Unit, CLAP and VST2 for Apple Silicon and Intel). If macOS says it can't check the installer, right-click it and choose **Open**.
+
           Prefer to copy files yourself? Download the `.zip` and see the README for where each format goes.
 
           `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` are the same effects (and Room EQ's measurement, Bass decay and Surround Wrap) for the Recital Show Player, which picks them up as an effects update. You don't need them for a DAW or OBS.
@@ -314,7 +457,7 @@ jobs:
             note='Windows may show "Windows protected your PC" because the installer isn'"'"'t code-signed yet: click **More info → Run anyway**.'
           fi
           python3 -c 'import sys;p="notes.md";s=open(p).read().replace("WINDOWS_NOTE",sys.argv[1]);open(p,"w").write(s)' "$note"
-          files=(out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" modules/si-audio-fixer.wasm modules/si-mid-verb.wasm modules/si-room-eq.wasm)
+          files=(out/*.exe "StreamingIdiot-Plugins-${TAG}-Windows-x64.zip" mac/*.pkg mac/*.zip modules/si-audio-fixer.wasm modules/si-mid-verb.wasm modules/si-room-eq.wasm)
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # release was created on github.com first: attach the files and fill in empty notes
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"

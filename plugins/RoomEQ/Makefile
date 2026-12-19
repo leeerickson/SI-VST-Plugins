@@ -13,6 +13,11 @@ BUILD_CXX_FLAGS += -I../../common
 # single-binary formats only (the UI lists capture devices through the plugin's MicCapture code)
 TARGETS = vst3 clap vst2
 
+ifeq ($(MACOS),true)
+TARGETS += au
+LINK_FLAGS += -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+endif
+
 ifneq ($(WINDOWS),true)
 LINK_FLAGS += -lpthread -ldl
 endif
