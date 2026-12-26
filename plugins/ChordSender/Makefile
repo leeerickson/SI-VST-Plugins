@@ -17,7 +17,9 @@ endif
 
 TARGETS = vst3 clap vst2
 
-ifneq ($(WINDOWS),true)
+ifeq ($(MACOS),true)
+TARGETS += au
+else ifneq ($(WINDOWS),true)
 TARGETS += lv2_sep
 endif
 
