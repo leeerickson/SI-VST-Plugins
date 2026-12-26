@@ -89,7 +89,7 @@ done
 {
   echo '<?xml version="1.0" encoding="utf-8"?>'
   echo '<installer-gui-script minSpecVersion="2">'
-  echo "  <title>StreamingIdiot Plugins $VERSION</title>"
+  echo "  <title>SI VST Plugins $VERSION</title>"
   echo '  <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>'
   echo '  <domains enable_localSystem="true"/>'
   echo '  <choices-outline>'
