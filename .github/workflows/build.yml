@@ -466,5 +466,5 @@ jobs:
             body=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body)
             if [ -z "$body" ]; then gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md; fi
           else
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "StreamingIdiot Plugins $TAG" --notes-file notes.md "${files[@]}"
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SI VST Plugins $TAG" --notes-file notes.md "${files[@]}"
           fi

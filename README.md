@@ -1,4 +1,6 @@
-# StreamingIdiot Plugins
+# SI VST Plugins
+
+<img src="installer/si-vst-plugins.png" width="96" alt="SI VST Plugins icon">
 
 Twenty audio effect plugins (VST3, VST2 and CLAP on Windows and Mac, plus Audio Unit on Mac), built with [DPF](https://github.com/DISTRHO/DPF).
 
@@ -16,7 +18,7 @@ Twenty audio effect plugins (VST3, VST2 and CLAP on Windows and Mac, plus Audio 
 | VST2 | `C:\Program Files\VSTPlugins\SI ….dll` | OBS Studio, older hosts |
 | CLAP | `C:\Program Files\Common Files\CLAP\StreamingIdiot` | Bitwig, REAPER |
 
-Uninstall from Settings → Apps → StreamingIdiot Plugins. Prefer to copy files by hand? The release also has a `.zip` with `VST3`, `VST2` and `CLAP` folders; copy them to the places above.
+Uninstall from Settings → Apps → SI VST Plugins. Prefer to copy files by hand? The release also has a `.zip` with `VST3`, `VST2` and `CLAP` folders; copy them to the places above.
 
 ## Install (Mac)
 

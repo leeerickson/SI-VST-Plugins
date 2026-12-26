@@ -24,4 +24,4 @@ Bypass
   Use your host's bypass button: the plugins fade in and out over 20 ms
   with no clicks and stay in time with the rest of your session.
 
-To remove everything: Settings > Apps > StreamingIdiot Plugins > Uninstall.
+To remove everything: Settings > Apps > SI VST Plugins > Uninstall.

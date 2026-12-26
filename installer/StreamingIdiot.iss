@@ -10,9 +10,9 @@
 
 [Setup]
 AppId={{6A1C2E57-5D0B-4D7E-9F3A-51A7E0C0B1D2}
-AppName=StreamingIdiot Plugins
+AppName=SI VST Plugins
 AppVersion={#AppVersion}
-AppVerName=StreamingIdiot Plugins {#AppVersion}
+AppVerName=SI VST Plugins {#AppVersion}
 AppPublisher=StreamingIdiot
 AppPublisherURL=https://streamingidiot.com
 AppSupportURL=https://github.com/leeerickson/SI-VST-Plugins/issues
@@ -26,7 +26,10 @@ OutputBaseFilename=StreamingIdiot-Plugins-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=StreamingIdiot Plugins
+UninstallDisplayName=SI VST Plugins
+; the suite's SI emblem from the Broadcast Tools icon family (mint-to-teal tile, knob glyph)
+SetupIconFile=si-vst-plugins.ico
+UninstallDisplayIcon={uninstallexe}
 LicenseFile={#Src}\LICENSE.txt
 InfoAfterFile={#Src}\AFTER-INSTALL.txt
 
@@ -126,4 +129,4 @@ Source: "{#Src}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\StreamingIdiot\Plugin guide (README)"; Filename: "{app}\README.md"
-Name: "{autoprograms}\StreamingIdiot\Uninstall StreamingIdiot Plugins"; Filename: "{uninstallexe}"
+Name: "{autoprograms}\StreamingIdiot\Uninstall SI VST Plugins"; Filename: "{uninstallexe}"
